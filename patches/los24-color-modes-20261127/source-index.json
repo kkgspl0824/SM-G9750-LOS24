@@ -1,0 +1,31 @@
+{
+  "name": "los24-color-modes-20261127",
+  "target": "SM-G9750 / beyond2qlte (Qualcomm SM8150)",
+  "android_version": "Android 17 / LineageOS 24.0 / SDK 37",
+  "kernel_release": "4.14.190-kk-build",
+  "official_manifest_commit": "913c6baa35ffa32be9ae33368cac69dbec6ead4b",
+  "base_patch_set": "patches/los24-power-opt-20261127",
+  "build_datetime": 1795786560,
+  "build_number": "eng.user.los24.20261127.kk",
+  "projects": {
+    "device/samsung/beyond2qlte": {
+      "head": "9d9e90df1a11b7ca72f76c6553cc5eb5558c8549",
+      "patch": "device-samsung-beyond2qlte.patch",
+      "sha256": "6128b7e2ae3f1b806c7d2b99a1f1fe3aa0af65bb2986c9cc9c498fd98592a68c",
+      "type": "incremental_new_file_on_top_of_los24-power-opt-20261127",
+      "files": [
+        "overlay-product/frameworks/base/core/res/res/values/config.xml"
+      ]
+    }
+  },
+  "artifacts": {
+    "dir": "artifacts/sm-g9750-lineage24-color-modes-20261127",
+    "rom": "lineage-24.0-20261127-UNOFFICIAL-beyond2qlte.zip",
+    "rom_bytes": 1833220048,
+    "rom_sha256": "4887873e554a67d57766750d94c499b6fdc438afea96898751eac60c3cfabb80",
+    "target_files": "target-files.zip",
+    "target_files_bytes": 3970540638,
+    "target_files_sha256": "720908e94c6d8615e5d245d93ccde8162d1b1cd0d93bd1db23c6a789885417df",
+    "pinned_manifest_sha256": "2be3e7c506c9344d46570ae9c7127771b0c0cc26ca880e29edb4761d52730f96"
+  }
+}

@@ -1,0 +1,20 @@
+diff --git a/overlay-product/frameworks/base/core/res/res/values/config.xml b/overlay-product/frameworks/base/core/res/res/values/config.xml
+new file mode 100644
+index 0000000..84c0d63
+--- /dev/null
++++ b/overlay-product/frameworks/base/core/res/res/values/config.xml
+@@ -0,0 +1,14 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <!-- Available ColorDisplayManager.COLOR_MODE_xxx modes backed by factory QDCM calibration:
++         0 = Natural (sRGB / Display P3 managed)
++         1 = Boosted (1.1x saturation managed)
++         2 = Saturated (Native unmanaged AMOLED gamut)
++         3 = Adaptive (OEM_VIVID enhanced render intent) -->
++    <integer-array name="config_availableColorModes">
++        <item>0</item>
++        <item>1</item>
++        <item>2</item>
++        <item>3</item>
++    </integer-array>
++</resources>
