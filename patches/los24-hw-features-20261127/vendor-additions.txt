@@ -1,0 +1,10 @@
+bin/hw/android.hardware.vibrator-service.samsung.beyond2qlte
+bin/hw/vendor.lineage.health-service.beyond2qlte
+bin/hw/vendor.lineage.livedisplay-service.beyond2qlte
+bin/hw/vendor.lineage.powershare-service.beyond2qlte
+bin/hw/vendor.lineage.touch-service.beyond2qlte
+etc/init/android.hardware.vibrator-service.samsung.beyond2qlte.rc
+etc/init/vendor.lineage.health-service.beyond2qlte.rc
+etc/init/vendor.lineage.livedisplay-service.beyond2qlte.rc
+etc/init/vendor.lineage.powershare-service.beyond2qlte.rc
+etc/init/vendor.lineage.touch-service.beyond2qlte.rc

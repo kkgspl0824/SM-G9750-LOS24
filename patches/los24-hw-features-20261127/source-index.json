@@ -1,0 +1,71 @@
+{
+  "name": "los24-hw-features-20261127",
+  "target": "SM-G9750 / beyond2qlte (Qualcomm SM8150)",
+  "android_version": "Android 17 / LineageOS 24.0 / SDK 37",
+  "kernel_release": "4.14.190-kk-build",
+  "official_manifest_commit": "913c6baa35ffa32be9ae33368cac69dbec6ead4b",
+  "base_patch_set": "patches/los24-color-modes-20261127",
+  "build_datetime": 1795790000,
+  "build_number": "eng.user.los24.20261127.hw",
+  "projects": {
+    "device/samsung/beyond2qlte": {
+      "head": "9d9e90df1a11b7ca72f76c6553cc5eb5558c8549",
+      "patch": "device-samsung-beyond2qlte.patch",
+      "sha256": "e540cf5f301354aba886cd8f2f5500d02ad348a24dad3392cf00f3843d11266f",
+      "type": "incremental_on_top_of_los24-color-modes-20261127",
+      "files_changed": 39,
+      "highlights": [
+        "aidl/lineage-health/ (static AIDL V2 IChargingControl/default)",
+        "aidl/powershare/ (static AIDL V1 IPowerShare/default)",
+        "aidl/touch/ (static AIDL V1 IGloveMode/default)",
+        "aidl/livedisplay/ (static AIDL V1 ISunlightEnhancement + IDisplayColorCalibration, no DisplayModes)",
+        "aidl/vibrator/ (static AIDL V2 IVibrator/default with owt.c/.h)",
+        "overlay-product/lineage-sdk/lineage/res/res/values/config.xml",
+        "overlay-product/packages/apps/Aperture/app/src/main/res/values/config.xml",
+        "rootdir/vendor-opt/build.prop (60Hz phase offsets, remove high_fps_*)",
+        "rootdir/vendor-opt/etc/init/vendor.samsung.hardware.vibrator@2.2-service.rc (disabled)",
+        "configs/manifest.xml",
+        "device.mk",
+        "sepolicy/vendor/file_contexts",
+        "sepolicy/vendor/genfs_contexts"
+      ]
+    },
+    "device/samsung/sm8150-common": {
+      "head": "88dd5e0b565762ec6c132a362771f4013d6f65a5",
+      "patch": "device-samsung-sm8150-common.patch",
+      "sha256": "54b119e570d1b3ea5100761e6f2d6d9172c5984fb8a7be492663b1cae58934cd",
+      "type": "incremental_on_top_of_los24-power-opt-20261127",
+      "files": [
+        "sepolicy/vendor/beyondq-hardware.te"
+      ]
+    },
+    "kernel/samsung/sm8150-common": {
+      "head": "d1d9579baf3fc993b91d8ee22227fbb50464c8b4",
+      "patch": "kernel-samsung-sm8150-common.patch",
+      "sha256": "3adcb2fef9aec40de4d9b7275c5cf94afebe06349b1f9622aa51934e7ea28b0e",
+      "type": "incremental_on_top_of_20261126",
+      "files": [
+        "drivers/net/wireless/broadcom/bcmdhd_100_15/dhd.h"
+      ]
+    }
+  },
+  "packaging": {
+    "vendor_files": "vendor-files.txt",
+    "vendor_files_sha256": "d423d8608b48fe13a23da43a46a35ec431fd1f51f1455c79f8104420c9d320db",
+    "vendor_additions": "vendor-additions.txt",
+    "vendor_additions_sha256": "bc09e8aeeaa14e7bef5bbd242e1c3c1817eca3933bfd43c83d0b6cc845405b93",
+    "finalize_patch": "finalize-target-files.patch",
+    "finalize_patch_sha256": "9e6db26725e6aebd0388768b72038e9fd2372a6248614f16a474763b02a5269a",
+    "finalize_patch_base": "rebuild/SM-G9750-LOS24-runtimefix8-nfc-rebuildfix2-20261113/tools/finalize-target-files.py"
+  },
+  "artifacts": {
+    "dir": "artifacts/sm-g9750-lineage24-hw-features-20261127",
+    "rom": "lineage-24.0-20261127-UNOFFICIAL-beyond2qlte.zip",
+    "rom_bytes": 1833365172,
+    "rom_sha256": "df9fc6cbf9a7178b2a4050a0b5ca891b20a355e9164f4a530f40d438456ca703",
+    "target_files": "target-files.zip",
+    "target_files_bytes": 3971851387,
+    "target_files_sha256": "0bd34137618614003cbfc0f0b1deac41c5759cb1bf93d2c030b7b9e66732002c",
+    "pinned_manifest_sha256": "2be3e7c506c9344d46570ae9c7127771b0c0cc26ca880e29edb4761d52730f96"
+  }
+}

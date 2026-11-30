@@ -1,0 +1,294 @@
+diff --git a/finalize-target-files.py b/finalize-target-files.py
+index f4e7315..831717d 100755
+--- a/finalize-target-files.py
++++ b/finalize-target-files.py
+@@ -1,5 +1,5 @@
+ #!/usr/bin/env python3
+-"""Put generated Recovery resources into the fixed vendor seed before release."""
++"""Install generated Recovery, SELinux, media, and power/perf optimization files into the verified vendor seed."""
+ from pathlib import Path
+ import argparse
+ import copy
+@@ -13,6 +13,7 @@ import stat
+ import subprocess
+ import tempfile
+ import zipfile
++from xml.etree import ElementTree as ET
+ 
+ 
+ def sha(path):
+@@ -38,7 +39,7 @@ def main():
+     args = parser.parse_args()
+     source = args.source.resolve()
+     args.input, args.output, args.report = (p.resolve() for p in (args.input, args.output, args.report))
+-    kit = Path(__file__).resolve().parents[1]
++    kit = Path(os.environ['SMG9750_BASELINE_KIT']).resolve()
+     manifest = json.loads((kit / 'metadata/restore-manifest.json').read_text())
+     seed = manifest['prebuilt_vendor_links']['vendor/samsung/sm8150-common/prebuilt/vendor.img']['sha256']
+     assert not args.output.exists() and args.input.resolve() != args.output.resolve()
+@@ -60,7 +61,42 @@ def main():
+         raw = work / 'vendor.img'
+         sparse = work / 'vendor-sparse.img'
+         blockmap = work / 'vendor.map'
+-        changed = ['/etc/recovery.img', '/bin/install-recovery.sh']
++        recovery = ['/etc/recovery.img', '/bin/install-recovery.sh']
++        generated = (source / 'out/target/product/beyond2qlte/vendor').resolve()
++        vendor_opt = (source / 'device/samsung/beyond2qlte/rootdir/vendor-opt').resolve()
++        candidates = ['/' + path for path in
++                      Path(os.environ['SMG9750_VENDOR_FILES']).read_text().splitlines() if path.strip()]
++        assert candidates and len(candidates) == len(set(candidates))
++        additions = ['/' + path for path in
++                     Path(os.environ['SMG9750_VENDOR_ADDITIONS']).read_text().splitlines() if path.strip()]
++        assert additions and len(additions) == len(set(additions))
++        addition_specs = {
++            '/bin/hw/android.hardware.vibrator-service.samsung.beyond2qlte': (0o755, 0, 2000, 'u:object_r:hal_vibrator_default_exec:s0'),
++            '/bin/hw/vendor.lineage.health-service.beyond2qlte': (0o755, 0, 2000, 'u:object_r:hal_lineage_health_default_exec:s0'),
++            '/bin/hw/vendor.lineage.powershare-service.beyond2qlte': (0o755, 0, 2000, 'u:object_r:hal_lineage_powershare_default_exec:s0'),
++            '/bin/hw/vendor.lineage.touch-service.beyond2qlte': (0o755, 0, 2000, 'u:object_r:hal_lineage_touch_default_exec:s0'),
++            '/bin/hw/vendor.lineage.livedisplay-service.beyond2qlte': (0o755, 0, 2000, 'u:object_r:hal_lineage_livedisplay_sysfs_exec:s0'),
++            '/etc/init/android.hardware.vibrator-service.samsung.beyond2qlte.rc': (0o644, 0, 0, 'u:object_r:vendor_configs_file:s0'),
++            '/etc/init/vendor.lineage.health-service.beyond2qlte.rc': (0o644, 0, 0, 'u:object_r:vendor_configs_file:s0'),
++            '/etc/init/vendor.lineage.powershare-service.beyond2qlte.rc': (0o644, 0, 0, 'u:object_r:vendor_configs_file:s0'),
++            '/etc/init/vendor.lineage.touch-service.beyond2qlte.rc': (0o644, 0, 0, 'u:object_r:vendor_configs_file:s0'),
++            '/etc/init/vendor.lineage.livedisplay-service.beyond2qlte.rc': (0o644, 0, 0, 'u:object_r:vendor_configs_file:s0'),
++        }
++        assert set(additions) == set(addition_specs), f'Addition mismatch: {additions}'
++        added_paths = sorted(additions)
++        opt_paths = [
++            '/bin/init.qcom.post_boot.sh',
++            '/etc/fstab.ramplus',
++            '/etc/init/init.ramplus.rc',
++            '/etc/init/hw/init.beyond2q.rc',
++            '/etc/init/android.hardware.wifi.supplicant-service.rc',
++            '/etc/init/wifi_brcm.rc',
++            '/etc/powerhint.json',
++            '/default.prop',
++            '/build.prop',
++            '/etc/init/vendor.samsung.hardware.vibrator@2.2-service.rc',
++        ]
++        changed = recovery.copy()
+         with zipfile.ZipFile(args.input) as archive:
+             names = archive.namelist()
+             assert len(names) == len(set(names))
+@@ -81,6 +117,117 @@ def main():
+                 content.write_bytes(archive.read(member))
+                 contents[path] = content
+             assert hashlib.sha256(archive.read('IMAGES/recovery.img')).hexdigest() == sha(contents['/etc/recovery.img'])
++            for path in candidates:
++                member = 'VENDOR' + path
++                assert stat.S_IFMT(archive.getinfo(member).external_attr >> 16) in (0, stat.S_IFREG)
++                content = (generated / path.lstrip('/')).resolve()
++                assert generated in content.parents and content.is_file() and content.stat().st_size
++                if sha(content) != hashlib.sha256(archive.read(member)).hexdigest():
++                    contents[path] = content
++                    changed.append(path)
++            for path in opt_paths:
++                member = 'VENDOR' + path
++                assert stat.S_IFMT(archive.getinfo(member).external_attr >> 16) in (0, stat.S_IFREG)
++                content = (vendor_opt / path.lstrip('/')).resolve()
++                assert vendor_opt in content.parents and content.is_file() and content.stat().st_size
++                if sha(content) != hashlib.sha256(archive.read(member)).hexdigest():
++                    contents[path] = content
++                    changed.append(path)
++
++            # Existing assertions
++            sepolicy_cil = (generated / 'etc/selinux/vendor_sepolicy.cil').read_bytes()
++            assert b'beyondq_camera_torch' in sepolicy_cil
++            assert b'beyondq_sysfs_rcu' in sepolicy_cil
++            assert b'/sys/devices/virtual/camera/flash rear_flash 0600 cameraserver camera' in (generated / 'etc/ueventd.rc').read_bytes()
++            assert b'<module name="bluetooth" halVersion="2.0">' in (
++                generated / 'etc/audio_policy_configuration.xml').read_bytes()
++            device_manifest = ET.parse(generated / 'etc/vintf/manifest.xml').getroot()
++            assert device_manifest.get('type') == 'device' and device_manifest.get('target-level') == '4'
++            provider = [hal for hal in device_manifest.findall('hal')
++                        if hal.findtext('name') == 'android.hardware.bluetooth.audio']
++            assert len(provider) == 1 and provider[0].get('format') == 'hidl'
++            assert provider[0].findtext('transport') == 'hwbinder'
++            assert provider[0].findtext('fqname') == '@2.0::IBluetoothAudioProvidersFactory/default'
++            assert '/etc/vintf/manifest.xml' in changed
++
++            # Stage 2 optimization assertions
++            pb_bytes = (vendor_opt / 'bin/init.qcom.post_boot.sh').read_bytes()
++            assert b'echo 300000 > /sys/devices/system/cpu/cpufreq/policy0/scaling_min_freq' in pb_bytes
++            assert b'echo 500 > /sys/devices/system/cpu/cpufreq/policy0/schedutil/up_rate_limit_us' in pb_bytes
++            assert b'echo 2000 > /sys/devices/system/cpu/cpufreq/policy0/schedutil/down_rate_limit_us' in pb_bytes
++            assert b'echo 1000 > /sys/devices/system/cpu/cpufreq/policy4/schedutil/up_rate_limit_us' in pb_bytes
++            assert b'echo 3000 > /sys/devices/system/cpu/cpufreq/policy4/schedutil/down_rate_limit_us' in pb_bytes
++            assert b'echo 2000 > /sys/devices/system/cpu/cpufreq/policy7/schedutil/up_rate_limit_us' in pb_bytes
++            assert b'echo 3000 > /sys/devices/system/cpu/cpufreq/policy7/schedutil/down_rate_limit_us' in pb_bytes
++            assert b'echo 0 > /sys/devices/system/cpu/cpufreq/policy0/schedutil/pl' in pb_bytes
++            assert b'echo 0 > /sys/devices/system/cpu/cpufreq/policy4/schedutil/pl' in pb_bytes
++            assert b'echo 0 > /sys/devices/system/cpu/cpufreq/policy7/schedutil/pl' in pb_bytes
++
++            assert b'zramsize=4294967296' in (vendor_opt / 'etc/fstab.ramplus').read_bytes()
++            assert b'write /proc/sys/vm/page-cluster 0' in (vendor_opt / 'etc/init/init.ramplus.rc').read_bytes()
++
++            ib_bytes = (vendor_opt / 'etc/init/hw/init.beyond2q.rc').read_bytes()
++            assert b'write /proc/sys/vm/swappiness 100' in ib_bytes
++            assert b'setprop persist.vendor.members.cp_sup off' in ib_bytes
++            assert b'write /sys/kernel/rcu_expedited 0' in ib_bytes
++            assert b'write /sys/kernel/rcu_normal 1' in ib_bytes
++            assert b'write /proc/sys/kernel/sched_boost 0' in ib_bytes
++
++            ws_bytes = (vendor_opt / 'etc/init/android.hardware.wifi.supplicant-service.rc').read_bytes()
++            assert b' -dd' not in ws_bytes
++            assert b'write /data/vendor/conn/.logtrace.info 0' in (vendor_opt / 'etc/init/wifi_brcm.rc').read_bytes()
++
++            ph_json = json.loads((vendor_opt / 'etc/powerhint.json').read_text())
++            little_nodes = [n for n in ph_json['Nodes'] if n['Name'] == 'CPULittleClusterMinFreq']
++            assert len(little_nodes) == 1 and little_nodes[0]['Values'] == ['9999999', '1209600', '672000', '300000']
++            launch_actions = [a for a in ph_json['Actions'] if a['PowerHint'] == 'LAUNCH']
++            assert launch_actions and all(a['Duration'] == 2000 for a in launch_actions)
++
++            dp_bytes = (vendor_opt / 'default.prop').read_bytes()
++            assert b'dalvik.vm.isa.arm64.variant=cortex-a76' in dp_bytes
++            assert b'dalvik.vm.isa.arm.variant=cortex-a76' in dp_bytes
++            assert b'ro.bionic.cpu_variant=cortex-a76' in dp_bytes
++            assert b'ro.bionic.2nd_cpu_variant=cortex-a76' in dp_bytes
++
++            bp_bytes = (vendor_opt / 'build.prop').read_bytes()
++            assert b'debug.sf.hw=' not in bp_bytes and b'debug.egl.hw=' not in bp_bytes
++            assert b'debug.sf.high_fps_' not in bp_bytes
++            assert b'debug.sf.early_phase_offset_ns=1500000' in bp_bytes
++            assert b'debug.sf.early_gl_phase_offset_ns=3000000' in bp_bytes
++            for hal_name in (
++                'vendor.lineage.health',
++                'vendor.lineage.livedisplay',
++                'vendor.lineage.powershare',
++                'vendor.lineage.touch',
++            ):
++                assert any(hal.findtext('name') == hal_name and hal.get('format') == 'aidl'
++                           for hal in device_manifest.findall('hal')), f'Missing VINTF AIDL HAL: {hal_name}'
++            vib = [hal for hal in device_manifest.findall('hal') if hal.findtext('name') == 'android.hardware.vibrator']
++            assert len(vib) == 1 and vib[0].get('format') == 'aidl' and vib[0].findtext('version') == '2'
++            assert vib[0].findtext('fqname') == 'IVibrator/default'
++            assert not any(hal.findtext('name') == 'vendor.samsung.hardware.vibrator'
++                           for hal in device_manifest.findall('hal'))
++            vib_rc_bytes = (vendor_opt / 'etc/init/vendor.samsung.hardware.vibrator@2.2-service.rc').read_bytes()
++            assert b'sec-vibrator-2-2' not in vib_rc_bytes
++
++            for path in added_paths:
++                assert path not in paths, f'Addition unexpectedly exists in seed: {path}'
++                content = (generated / path.lstrip('/')).resolve()
++                assert generated in content.parents and content.is_file() and content.stat().st_size
++                contents[path] = content
++            for expected_path in (
++                '/bin/init.qcom.post_boot.sh',
++                '/etc/fstab.ramplus',
++                '/etc/init/init.ramplus.rc',
++                '/etc/init/hw/init.beyond2q.rc',
++                '/etc/init/android.hardware.wifi.supplicant-service.rc',
++                '/etc/init/wifi_brcm.rc',
++                '/etc/powerhint.json',
++                '/default.prop',
++                '/build.prop',
++                '/etc/init/vendor.samsung.hardware.vibrator@2.2-service.rc',
++            ):
++                assert expected_path in changed, f'Expected vendor change missing: {expected_path}'
+ 
+         run([tools['simg2img'], sparse, raw])
+         partition_size = raw.stat().st_size
+@@ -111,26 +258,48 @@ def main():
+         before = metadata()
+         labels = {}
+         for index, path in enumerate(changed):
+-            assert before[path]['uid'] == before[path]['gid'] == 0
++            assert before[path]['uid'] == 0 and before[path]['gid'] in (0, 2000), (path, before[path])
+             assert all(a.startswith('security.selinux ') for a in before[path]['attrs'])
+             label = work / ('label-' + str(index))
+             run([tools['debugfs'], '-R', 'ea_get -f ' + quote(label) + ' ' + quote(path) + ' security.selinux', raw],
+                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+             assert label.read_bytes().endswith(b'\0')
+             labels[path] = label
++        for index, path in enumerate(added_paths):
++            label = work / ('label-add-' + str(index))
++            label.write_bytes(addition_specs[path][3].encode('ascii') + b'\0')
++            labels[path] = label
+         run(['python3', avb, 'erase_footer', '--image', raw])
+         commands = []
+         for path in changed:
+             mode = '0' + format(stat.S_IFREG | int(before[path]['mode'], 8), 'o')
+             commands += ['rm ' + quote(path), 'write ' + quote(contents[path]) + ' ' + quote(path),
+                          'sif ' + quote(path) + ' mode ' + mode,
+-                         'sif ' + quote(path) + ' uid 0', 'sif ' + quote(path) + ' gid 0',
++                         'sif ' + quote(path) + ' uid ' + str(before[path]['uid']),
++                         'sif ' + quote(path) + ' gid ' + str(before[path]['gid']),
++                         'ea_set -f ' + quote(labels[path]) + ' ' + quote(path) + ' security.selinux']
++        for path in added_paths:
++            mode_int, uid_val, gid_val, _ = addition_specs[path]
++            mode = '0' + format(stat.S_IFREG | mode_int, 'o')
++            commands += ['write ' + quote(contents[path]) + ' ' + quote(path),
++                         'sif ' + quote(path) + ' mode ' + mode,
++                         'sif ' + quote(path) + ' uid ' + str(uid_val),
++                         'sif ' + quote(path) + ' gid ' + str(gid_val),
+                          'ea_set -f ' + quote(labels[path]) + ' ' + quote(path) + ' security.selinux']
+         command_file = work / 'write.commands'
+         command_file.write_text('\n'.join(commands) + '\n')
+         run([tools['debugfs'], '-w', '-f', command_file, raw], stdout=subprocess.DEVNULL)
+         assert metadata() == before, 'Vendor modes, ownership or security attributes changed'
+-        for index, path in enumerate(changed):
++        for index, path in enumerate(added_paths):
++            mode_int, uid_val, gid_val, _ = addition_specs[path]
++            st_out = run([tools['debugfs'], '-R', 'stat ' + quote(path), raw], capture_output=True, text=True).stdout
++            assert re.search(rf'Mode:\s+0?{format(mode_int, "o")}\b', st_out), st_out
++            assert re.search(rf'User:\s+{uid_val}\s+Group:\s+{gid_val}\b', st_out), st_out
++            ea_out = work / ('label-add-readback-' + str(index))
++            run([tools['debugfs'], '-R', 'ea_get -f ' + quote(ea_out) + ' ' + quote(path) + ' security.selinux', raw],
++                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
++            assert ea_out.read_bytes() == labels[path].read_bytes(), (path, ea_out.read_bytes(), labels[path].read_bytes())
++        for index, path in enumerate(changed + added_paths):
+             readback = work / ('readback-' + str(index))
+             run([tools['debugfs'], '-R', 'dump ' + quote(path) + ' ' + quote(readback), raw],
+                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+@@ -150,7 +319,20 @@ def main():
+         assert sha(mapping_copy) == raw_sha, 'Block map export changed the image'
+         run([tools['img2simg'], raw, sparse])
+         rebuilt_vendor_sha = sha(sparse)
+-        replacements = {'IMAGES/vendor.img': sparse, 'IMAGES/vendor.map': blockmap}
++        fs_cfg_path = work / 'vendor_filesystem_config.txt'
++        fs_rows = config.splitlines()
++        for path in added_paths:
++            mode_int, uid_val, gid_val, _ = addition_specs[path]
++            fs_rows.append(f'vendor{path} {uid_val} {gid_val} {format(mode_int, "o")} capabilities=0x0')
++        fs_cfg_path.write_text('\n'.join(sorted(r for r in fs_rows if r.strip())) + '\n')
++
++        replacements = {
++            'IMAGES/vendor.img': sparse,
++            'IMAGES/vendor.map': blockmap,
++            'META/vendor_filesystem_config.txt': fs_cfg_path,
++        }
++        replacements.update({'VENDOR' + path: contents[path] for path in changed if path in candidates or path in opt_paths})
++        added_zip = {'VENDOR' + path: (contents[path], addition_specs[path][0]) for path in added_paths}
+         omitted = {'IMAGES/vbmeta.img', 'META/vbmeta_digest.txt'}
+         staged = work / 'target-files.zip'
+         baseline = {}
+@@ -174,12 +356,18 @@ def main():
+                                 h.update(chunk)
+                                 dst.write(chunk)
+                 baseline[entry.filename] = h.hexdigest()
++            for member, (src_file, mode_int) in added_zip.items():
++                zi = zipfile.ZipInfo(member, date_time=(2009, 1, 1, 0, 0, 0))
++                zi.compress_type = zipfile.ZIP_DEFLATED
++                zi.external_attr = (stat.S_IFREG | mode_int) << 16
++                with src_file.open('rb') as src, output.open(zi, 'w', force_zip64=True) as dst:
++                    shutil.copyfileobj(src, dst, 8 * 1024 * 1024)
+         run([tools['add_img_to_target_files'], '--add_missing', staged])
+-        allowed = set(replacements) | omitted
++        allowed = set(replacements) | set(added_zip) | omitted
+         with zipfile.ZipFile(staged) as output:
+             names = [i.filename for i in output.infolist() if not i.is_dir()]
+             assert len(names) == len(set(names))
+-            assert set(names) == set(baseline) | omitted
++            assert set(names) == set(baseline) | set(added_zip) | omitted
+             differences = []
+             for name in names:
+                 h = hashlib.sha256()
+@@ -192,7 +380,7 @@ def main():
+         report = dict(complete=True, input_sha256=sha(args.input), vendor_seed_sha256=seed,
+                       vendor_raw_sha256=raw_sha, vendor_sparse_sha256=rebuilt_vendor_sha,
+                       vendor_map_sha256=sha(blockmap), filesystem_metadata_paths=len(before),
+-                      metadata_unchanged=True, changed_vendor_paths=changed,
++                      metadata_unchanged=True, changed_vendor_paths=changed, added_vendor_paths=added_paths,
+                       file_readback=True, AVB_verified=True, fsck=True, fixed_epoch=int(epoch),
+                       changed_zip_entries=sorted(differences), phone_operations=False)
+         args.report.write_text(json.dumps(report, indent=2) + '\n')

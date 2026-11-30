@@ -1,0 +1,3751 @@
+diff --git a/aidl/lineage-health/Android.bp b/aidl/lineage-health/Android.bp
+new file mode 100644
+index 0000000..cb141f2
+--- /dev/null
++++ b/aidl/lineage-health/Android.bp
+@@ -0,0 +1,29 @@
++// Keep the Android 17 C++ runtime out of the legacy vendor library namespace.
++cc_binary {
++    name: "vendor.lineage.health-service.beyond2qlte",
++    relative_install_path: "hw",
++    init_rc: ["vendor.lineage.health-service.beyond2qlte.rc"],
++    vendor: true,
++    srcs: [
++        "ChargingControl.cpp",
++        "service.cpp",
++    ],
++    cflags: [
++        "-Wall",
++        "-Werror",
++        "-DHEALTH_CHARGING_CONTROL_SUPPORTS_TOGGLE",
++        "-DHEALTH_CHARGING_CONTROL_CHARGING_PATH=\"/sys/class/power_supply/battery/batt_slate_mode\"",
++        "-DHEALTH_CHARGING_CONTROL_CHARGING_ENABLED=\"0\"",
++        "-DHEALTH_CHARGING_CONTROL_CHARGING_DISABLED=\"1\"",
++    ],
++    static_libs: [
++        "libbase",
++        "vendor.lineage.health-V2-ndk",
++    ],
++    shared_libs: [
++        "libbinder_ndk",
++        "liblog",
++    ],
++    stl: "c++_static",
++    ldflags: ["-Wl,--exclude-libs,ALL"],
++}
+diff --git a/aidl/lineage-health/ChargingControl.cpp b/aidl/lineage-health/ChargingControl.cpp
+new file mode 100644
+index 0000000..6865376
+--- /dev/null
++++ b/aidl/lineage-health/ChargingControl.cpp
+@@ -0,0 +1,313 @@
++/*
++ * Copyright (C) 2022-2025 The LineageOS Project
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#include "ChargingControl.h"
++
++#include <android-base/file.h>
++#include <android-base/logging.h>
++#include <android-base/strings.h>
++#include <fstream>
++
++#define LOG_TAG "vendor.lineage.health-service.default"
++
++namespace aidl {
++namespace vendor {
++namespace lineage {
++namespace health {
++
++#ifdef HEALTH_CHARGING_CONTROL_SUPPORTS_TOGGLE
++static const std::vector<ChargingEnabledNode> kChargingEnabledNodes = {
++#ifdef HEALTH_CHARGING_CONTROL_CHARGING_PATH
++        {HEALTH_CHARGING_CONTROL_CHARGING_PATH,
++         HEALTH_CHARGING_CONTROL_CHARGING_ENABLED,
++         HEALTH_CHARGING_CONTROL_CHARGING_DISABLED,
++         {}},
++#else
++        {"/sys/class/power_supply/battery/battery_charging_enabled", "1", "0",
++         static_cast<int>(ChargingControlSupportedMode::TOGGLE) |
++                 static_cast<int>(ChargingControlSupportedMode::BYPASS)},
++        {"/sys/class/power_supply/battery/charging_enabled", "1", "0",
++         static_cast<int>(ChargingControlSupportedMode::TOGGLE) |
++                 static_cast<int>(ChargingControlSupportedMode::BYPASS)},
++        {"/sys/class/power_supply/battery/input_suspend", "0", "1",
++         static_cast<int>(ChargingControlSupportedMode::TOGGLE)},
++        {"/sys/class/qcom-battery/input_suspend", "0", "1",
++         static_cast<int>(ChargingControlSupportedMode::TOGGLE)},
++#endif
++};
++#endif
++
++#ifdef HEALTH_CHARGING_CONTROL_SUPPORTS_DEADLINE
++static const std::vector<std::string> kChargingDeadlineNodes = {
++#ifdef HEALTH_CHARGING_CONTROL_DEADLINE_PATH
++        HEALTH_CHARGING_CONTROL_DEADLINE_PATH,
++#else
++        "/sys/class/power_supply/battery/charge_deadline",
++#endif
++};
++#endif
++
++#ifdef HEALTH_CHARGING_CONTROL_SUPPORTS_LIMIT
++static const std::vector<ChargingLimitNode> kChargingLimitNodes = {
++#if defined(HEALTH_CHARGING_CONTROL_LIMIT_START_PATH) && defined(HEALTH_CHARGING_CONTROL_LIMIT_STOP_PATH)
++        {HEALTH_CHARGING_CONTROL_LIMIT_START_PATH,
++         HEALTH_CHARGING_CONTROL_LIMIT_STOP_PATH},
++#else
++        {"/sys/devices/platform/google,charger/charge_start_level",
++         "/sys/devices/platform/google,charger/charge_stop_level"},
++#endif
++};
++#endif
++
++#define OPEN_RETRY_COUNT 10
++
++ChargingControl::ChargingControl()
++    : mChargingEnabledNode(nullptr), mChargingDeadlineNode(nullptr), mChargingLimitNode(nullptr) {
++#ifdef HEALTH_CHARGING_CONTROL_SUPPORTS_TOGGLE
++#ifdef HEALTH_CHARGING_CONTROL_CHARGING_PATH
++    mChargingEnabledNode = &kChargingEnabledNodes[0];
++#else
++    while (!mChargingEnabledNode) {
++        for (const auto& node : kChargingEnabledNodes) {
++            for (int retries = 0; retries < OPEN_RETRY_COUNT; retries++) {
++                if (access(node.path.c_str(), R_OK | W_OK) == 0) {
++                    mChargingEnabledNode = &node;
++                    break;
++                }
++                PLOG(WARNING) << "Failed to access() file " << node.path;
++                usleep(10000);
++            }
++            if (mChargingEnabledNode) {
++                break;
++            }
++        }
++    }
++#endif
++#endif
++
++#ifdef HEALTH_CHARGING_CONTROL_SUPPORTS_DEADLINE
++#ifdef HEALTH_CHARGING_CONTROL_DEADLINE_PATH
++    mChargingDeadlineNode = &kChargingDeadlineNodes[0];
++#else
++    while (!mChargingDeadlineNode) {
++        for (const auto& node : kChargingDeadlineNodes) {
++            for (int retries = 0; retries < OPEN_RETRY_COUNT; retries++) {
++                if (access(node.c_str(), R_OK | W_OK) == 0) {
++                    mChargingDeadlineNode = &node;
++                    break;
++                }
++                PLOG(WARNING) << "Failed to access() file " << node;
++                usleep(10000);
++            }
++            if (mChargingDeadlineNode) {
++                break;
++            }
++        }
++    }
++#endif
++#endif
++
++#ifdef HEALTH_CHARGING_CONTROL_SUPPORTS_LIMIT
++#if defined(HEALTH_CHARGING_CONTROL_LIMIT_START_PATH) && defined(HEALTH_CHARGING_CONTROL_LIMIT_STOP_PATH)
++    mChargingLimitNode = &kChargingLimitNodes[0];
++#else
++    while (!mChargingLimitNode) {
++        for (const auto& node : kChargingLimitNodes) {
++            for (int retries = 0; retries < OPEN_RETRY_COUNT; retries++) {
++                if (access(node.min_path.c_str(), R_OK | W_OK) == 0 &&
++                    access(node.max_path.c_str(), R_OK | W_OK) == 0) {
++                    mChargingLimitNode = &node;
++                    break;
++                }
++                PLOG(WARNING) << "Failed to access() file " << node.min_path << " or "
++                              << node.max_path;
++                usleep(10000);
++            }
++            if (mChargingLimitNode) {
++                break;
++            }
++        }
++    }
++#endif
++#endif
++}
++
++#ifdef HEALTH_CHARGING_CONTROL_SUPPORTS_TOGGLE
++ndk::ScopedAStatus ChargingControl::getChargingEnabled(bool* _aidl_return) {
++    std::string content;
++    if (!android::base::ReadFileToString(mChargingEnabledNode->path, &content, true)) {
++        LOG(ERROR) << "Failed to read current charging enabled value";
++        return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++    }
++
++    content = android::base::Trim(content);
++
++    if (content == mChargingEnabledNode->value_true) {
++        *_aidl_return = true;
++    } else if (content == mChargingEnabledNode->value_false) {
++        *_aidl_return = false;
++    } else {
++        LOG(ERROR) << "Unknown value " << content;
++        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
++    }
++
++    return ndk::ScopedAStatus::ok();
++}
++
++ndk::ScopedAStatus ChargingControl::setChargingEnabled(bool enabled) {
++    const auto& value =
++            enabled ? mChargingEnabledNode->value_true : mChargingEnabledNode->value_false;
++    if (!android::base::WriteStringToFile(value, mChargingEnabledNode->path, true)) {
++        LOG(ERROR) << "Failed to write to charging enable node: " << strerror(errno);
++        return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++    }
++
++    return ndk::ScopedAStatus::ok();
++}
++#else
++ndk::ScopedAStatus ChargingControl::getChargingEnabled(bool* /* _aidl_return */) {
++    return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++}
++
++ndk::ScopedAStatus ChargingControl::setChargingEnabled(bool /* enabled */) {
++    return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++}
++#endif
++
++#ifdef HEALTH_CHARGING_CONTROL_SUPPORTS_DEADLINE
++ndk::ScopedAStatus ChargingControl::getChargingDeadline(int64_t* _aidl_return) {
++    std::string content;
++    if (!android::base::ReadFileToString(*mChargingDeadlineNode, &content, true)) {
++        LOG(ERROR) << "Failed to read current charging deadline value";
++        return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++    }
++
++    content = android::base::Trim(content);
++
++    *_aidl_return = std::stoll(content);
++
++    return ndk::ScopedAStatus::ok();
++}
++
++ndk::ScopedAStatus ChargingControl::setChargingDeadline(int64_t deadline) {
++    std::string content = std::to_string(deadline);
++    if (!android::base::WriteStringToFile(content, *mChargingDeadlineNode, true)) {
++        LOG(ERROR) << "Failed to write to charging deadline node: " << strerror(errno);
++        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
++    }
++
++    return ndk::ScopedAStatus::ok();
++}
++#else
++ndk::ScopedAStatus ChargingControl::getChargingDeadline(int64_t* /* deadline */) {
++    return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++}
++
++ndk::ScopedAStatus ChargingControl::setChargingDeadline(int64_t /* deadline */) {
++    return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++}
++#endif
++
++#ifdef HEALTH_CHARGING_CONTROL_SUPPORTS_LIMIT
++ndk::ScopedAStatus ChargingControl::getChargingLimit(ChargingLimitInfo* _aidl_return) {
++    std::string content;
++    if (!android::base::ReadFileToString(mChargingLimitNode->min_path, &content, true)) {
++        LOG(ERROR) << "Failed to read current charging limit min value";
++        return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++    }
++    _aidl_return->min = std::stoll(content);
++
++    if (!android::base::ReadFileToString(mChargingLimitNode->max_path, &content, true)) {
++        LOG(ERROR) << "Failed to read current charging limit max value";
++        return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++    }
++    _aidl_return->max = std::stoll(content);
++
++    return ndk::ScopedAStatus::ok();
++}
++
++ndk::ScopedAStatus ChargingControl::setChargingLimit(const ChargingLimitInfo& limit) {
++    if (!android::base::WriteStringToFile(std::to_string(limit.max), mChargingLimitNode->max_path,
++                                          true)) {
++        LOG(ERROR) << "Failed to write to charging limit max node: " << strerror(errno);
++        return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++    }
++
++    if (!android::base::WriteStringToFile(std::to_string(limit.min), mChargingLimitNode->min_path,
++                                          true)) {
++        LOG(ERROR) << "Failed to write to charging limit min node: " << strerror(errno);
++        return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++    }
++
++    return ndk::ScopedAStatus::ok();
++}
++#else
++ndk::ScopedAStatus ChargingControl::getChargingLimit(ChargingLimitInfo* /* _aidl_return */) {
++    return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++}
++
++ndk::ScopedAStatus ChargingControl::setChargingLimit(const ChargingLimitInfo& /* limit */) {
++    return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++}
++#endif
++
++ndk::ScopedAStatus ChargingControl::getSupportedMode(int* _aidl_return) {
++    int mode = 0;
++
++#ifdef HEALTH_CHARGING_CONTROL_SUPPORTS_TOGGLE
++    mode |= static_cast<int>(ChargingControlSupportedMode::TOGGLE);
++#endif
++
++#ifdef HEALTH_CHARGING_CONTROL_SUPPORTS_BYPASS
++    mode |= static_cast<int>(ChargingControlSupportedMode::BYPASS);
++#endif
++
++#ifdef HEALTH_CHARGING_CONTROL_SUPPORTS_DEADLINE
++    mode |= static_cast<int>(ChargingControlSupportedMode::DEADLINE);
++#endif
++
++#ifdef HEALTH_CHARGING_CONTROL_SUPPORTS_LIMIT
++    mode |= static_cast<int>(ChargingControlSupportedMode::LIMIT);
++#endif
++
++#ifdef HEALTH_CHARGING_CONTROL_SUPPORTS_TOGGLE
++    *_aidl_return = mChargingEnabledNode->supported_mode.value_or(mode);
++#else
++    *_aidl_return = mode;
++#endif
++
++    return ndk::ScopedAStatus::ok();
++}
++
++binder_status_t ChargingControl::dump(int fd, const char** /* args */, uint32_t /* numArgs */) {
++    int supportedMode;
++    getSupportedMode(&supportedMode);
++
++#ifdef HEALTH_CHARGING_CONTROL_SUPPORTS_TOGGLE
++    bool isChargingEnabled;
++    getChargingEnabled(&isChargingEnabled);
++    dprintf(fd, "Charging control node selected: %s\n", mChargingEnabledNode->path.c_str());
++    dprintf(fd, "Charging enabled: %s\n", isChargingEnabled ? "true" : "false");
++#endif
++
++#ifdef HEALTH_CHARGING_CONTROL_SUPPORTS_DEADLINE
++    dprintf(fd, "Charging deadline node selected: %s\n", mChargingDeadlineNode->c_str());
++#endif
++
++#ifdef HEALTH_CHARGING_CONTROL_SUPPORTS_LIMIT
++    dprintf(fd, "Charging limit node selected: %s %s\n", mChargingLimitNode->min_path.c_str(),
++            mChargingLimitNode->max_path.c_str());
++#endif
++
++    dprintf(fd, "Charging control supported mode: %d\n", supportedMode);
++
++    return STATUS_OK;
++}
++
++}  // namespace health
++}  // namespace lineage
++}  // namespace vendor
++}  // namespace aidl
+diff --git a/aidl/lineage-health/ChargingControl.h b/aidl/lineage-health/ChargingControl.h
+new file mode 100644
+index 0000000..ca2dabf
+--- /dev/null
++++ b/aidl/lineage-health/ChargingControl.h
+@@ -0,0 +1,55 @@
++/*
++ * Copyright (C) 2022-2023 The LineageOS Project
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#pragma once
++
++#include <aidl/vendor/lineage/health/BnChargingControl.h>
++#include <aidl/vendor/lineage/health/ChargingControlSupportedMode.h>
++#include <aidl/vendor/lineage/health/ChargingLimitInfo.h>
++#include <android/binder_auto_utils.h>
++#include <android/binder_status.h>
++#include <string>
++
++namespace aidl {
++namespace vendor {
++namespace lineage {
++namespace health {
++
++struct ChargingEnabledNode {
++    const std::string path;
++    const std::string value_true;
++    const std::string value_false;
++    const std::optional<int> supported_mode;
++};
++
++struct ChargingLimitNode {
++    const std::string min_path;
++    const std::string max_path;
++};
++
++struct ChargingControl : public BnChargingControl {
++    ChargingControl();
++
++    ndk::ScopedAStatus getChargingEnabled(bool* _aidl_return) override;
++    ndk::ScopedAStatus setChargingEnabled(bool enabled) override;
++    ndk::ScopedAStatus setChargingDeadline(int64_t deadline) override;
++    ndk::ScopedAStatus getSupportedMode(int* _aidl_return) override;
++    ndk::ScopedAStatus getChargingDeadline(int64_t* _aidl_return) override;
++    ndk::ScopedAStatus getChargingLimit(ChargingLimitInfo* _aidl_return) override;
++    ndk::ScopedAStatus setChargingLimit(const ChargingLimitInfo& limit) override;
++
++    binder_status_t dump(int fd, const char** args, uint32_t numArgs) override;
++
++  private:
++    [[maybe_unused]] const ChargingEnabledNode* mChargingEnabledNode;
++    [[maybe_unused]] const std::string* mChargingDeadlineNode;
++    [[maybe_unused]] const ChargingLimitNode* mChargingLimitNode;
++};
++
++}  // namespace health
++}  // namespace lineage
++}  // namespace vendor
++}  // namespace aidl
+diff --git a/aidl/lineage-health/service.cpp b/aidl/lineage-health/service.cpp
+new file mode 100644
+index 0000000..9608d87
+--- /dev/null
++++ b/aidl/lineage-health/service.cpp
+@@ -0,0 +1,24 @@
++/*
++ * SPDX-FileCopyrightText: 2022-2026 The LineageOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#include "ChargingControl.h"
++
++#include <android-base/logging.h>
++#include <android/binder_manager.h>
++#include <android/binder_process.h>
++
++using ::aidl::vendor::lineage::health::ChargingControl;
++
++int main() {
++    ABinderProcess_setThreadPoolMaxThreadCount(0);
++    std::shared_ptr<ChargingControl> lh = ndk::SharedRefBase::make<ChargingControl>();
++
++    const std::string instance = std::string(ChargingControl::descriptor) + "/default";
++    binder_status_t status = AServiceManager_addService(lh->asBinder().get(), instance.c_str());
++    CHECK_EQ(status, STATUS_OK);
++
++    ABinderProcess_joinThreadPool();
++    return EXIT_FAILURE;  // should not reach
++}
+diff --git a/aidl/lineage-health/vendor.lineage.health-service.beyond2qlte.rc b/aidl/lineage-health/vendor.lineage.health-service.beyond2qlte.rc
+new file mode 100644
+index 0000000..7c4addb
+--- /dev/null
++++ b/aidl/lineage-health/vendor.lineage.health-service.beyond2qlte.rc
+@@ -0,0 +1,8 @@
++on boot
++    chown system system /sys/class/power_supply/battery/batt_slate_mode
++    chmod 0664 /sys/class/power_supply/battery/batt_slate_mode
++
++service vendor.lineage_health_beyond2qlte /vendor/bin/hw/vendor.lineage.health-service.beyond2qlte
++    class late_start
++    user system
++    group system
+diff --git a/aidl/livedisplay/Android.bp b/aidl/livedisplay/Android.bp
+new file mode 100644
+index 0000000..81ca390
+--- /dev/null
++++ b/aidl/livedisplay/Android.bp
+@@ -0,0 +1,23 @@
++// Keep the Android 17 C++ runtime out of the legacy vendor library namespace.
++cc_binary {
++    name: "vendor.lineage.livedisplay-service.beyond2qlte",
++    relative_install_path: "hw",
++    init_rc: ["vendor.lineage.livedisplay-service.beyond2qlte.rc"],
++    vendor: true,
++    local_include_dirs: ["include"],
++    srcs: [
++        "DisplayColorCalibration.cpp",
++        "SunlightEnhancement.cpp",
++        "service.cpp",
++    ],
++    static_libs: [
++        "libbase",
++        "vendor.lineage.livedisplay-V1-ndk",
++    ],
++    shared_libs: [
++        "libbinder_ndk",
++        "liblog",
++    ],
++    stl: "c++_static",
++    ldflags: ["-Wl,--exclude-libs,ALL"],
++}
+diff --git a/aidl/livedisplay/DisplayColorCalibration.cpp b/aidl/livedisplay/DisplayColorCalibration.cpp
+new file mode 100644
+index 0000000..c3c2fbb
+--- /dev/null
++++ b/aidl/livedisplay/DisplayColorCalibration.cpp
+@@ -0,0 +1,76 @@
++/*
++ * SPDX-FileCopyrightText: 2019-2025 The LineageOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#include <android-base/file.h>
++#include <android-base/strings.h>
++#include <livedisplay/samsung/DisplayColorCalibration.h>
++
++#include <fstream>
++
++using android::base::ReadFileToString;
++using android::base::Split;
++using android::base::Trim;
++using android::base::WriteStringToFile;
++
++namespace aidl {
++namespace vendor {
++namespace lineage {
++namespace livedisplay {
++namespace samsung {
++
++static constexpr const char* kRGBPath = "/sys/class/mdnie/mdnie/sensorRGB";
++
++bool DisplayColorCalibration::isSupported() {
++    std::fstream file(kRGBPath, file.in | file.out);
++    return file.good();
++}
++
++// Methods from ::aidl::vendor::lineage::livedisplay::BnDisplayColorCalibration follow.
++ndk::ScopedAStatus DisplayColorCalibration::getMaxValue(int32_t* _aidl_return) {
++    *_aidl_return = 255;
++    return ndk::ScopedAStatus::ok();
++}
++
++ndk::ScopedAStatus DisplayColorCalibration::getMinValue(int32_t* _aidl_return) {
++    *_aidl_return = 1;
++    return ndk::ScopedAStatus::ok();
++}
++
++ndk::ScopedAStatus DisplayColorCalibration::getCalibration(std::vector<int32_t>* _aidl_return) {
++    std::vector<int32_t> rgb;
++    std::string tmp;
++
++    if (ReadFileToString(kRGBPath, &tmp)) {
++        std::vector<std::string> colors = Split(Trim(tmp), " ");
++        for (const std::string& color : colors) {
++            rgb.push_back(std::stoi(color));
++        }
++    } else {
++        return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++    }
++
++    *_aidl_return = rgb;
++    return ndk::ScopedAStatus::ok();
++}
++
++ndk::ScopedAStatus DisplayColorCalibration::setCalibration(const std::vector<int32_t>& rgb) {
++    std::string contents;
++
++    for (const int32_t& color : rgb) {
++        contents += std::to_string(color) + " ";
++    }
++
++    if (!WriteStringToFile(Trim(contents), kRGBPath, true)) {
++        return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++    }
++
++    return ndk::ScopedAStatus::ok();
++}
++
++}  // namespace samsung
++}  // namespace livedisplay
++}  // namespace lineage
++}  // namespace vendor
++}  // namespace aidl
+diff --git a/aidl/livedisplay/SunlightEnhancement.cpp b/aidl/livedisplay/SunlightEnhancement.cpp
+new file mode 100644
+index 0000000..47ff47e
+--- /dev/null
++++ b/aidl/livedisplay/SunlightEnhancement.cpp
+@@ -0,0 +1,56 @@
++/*
++ * SPDX-FileCopyrightText: 2019-2025 The LineageOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#include <android-base/file.h>
++#include <android-base/strings.h>
++#include <livedisplay/samsung/SunlightEnhancement.h>
++
++#include <fstream>
++
++using android::base::ReadFileToString;
++using android::base::Trim;
++using android::base::WriteStringToFile;
++
++namespace aidl {
++namespace vendor {
++namespace lineage {
++namespace livedisplay {
++namespace samsung {
++
++// Note: Exynos method is also available on Qualcomm
++static constexpr const char* kSREPath = "/sys/class/mdnie/mdnie/outdoor";
++
++bool SunlightEnhancement::isSupported() {
++    std::fstream file(kSREPath, file.in | file.out);
++    return file.good();
++}
++
++// Methods from ::aidl::vendor::lineage::livedisplay::BnSunlightEnhancement follow.
++ndk::ScopedAStatus SunlightEnhancement::getEnabled(bool* _aidl_return) {
++    std::string tmp;
++    int32_t contents = 0;
++
++    if (!ReadFileToString(kSREPath, &tmp)) {
++        return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++    }
++    contents = std::stoi(Trim(tmp));
++
++    *_aidl_return = contents == 1;
++    return ndk::ScopedAStatus::ok();
++}
++
++ndk::ScopedAStatus SunlightEnhancement::setEnabled(bool enabled) {
++    if (!WriteStringToFile(enabled ? "1" : "0", kSREPath, true)) {
++        return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++    }
++
++    return ndk::ScopedAStatus::ok();
++}
++
++}  // namespace samsung
++}  // namespace livedisplay
++}  // namespace lineage
++}  // namespace vendor
++}  // namespace aidl
+diff --git a/aidl/livedisplay/include/livedisplay/samsung/DisplayColorCalibration.h b/aidl/livedisplay/include/livedisplay/samsung/DisplayColorCalibration.h
+new file mode 100644
+index 0000000..2052982
+--- /dev/null
++++ b/aidl/livedisplay/include/livedisplay/samsung/DisplayColorCalibration.h
+@@ -0,0 +1,31 @@
++/*
++ * SPDX-FileCopyrightText: 2019-2025 The LineageOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#pragma once
++
++#include <aidl/vendor/lineage/livedisplay/BnDisplayColorCalibration.h>
++
++namespace aidl {
++namespace vendor {
++namespace lineage {
++namespace livedisplay {
++namespace samsung {
++
++class DisplayColorCalibration : public BnDisplayColorCalibration {
++  public:
++    bool isSupported();
++
++    // Methods from ::aidl::vendor::lineage::livedisplay::BnDisplayColorCalibration follow.
++    ndk::ScopedAStatus getMaxValue(int32_t* _aidl_return) override;
++    ndk::ScopedAStatus getMinValue(int32_t* _aidl_return) override;
++    ndk::ScopedAStatus getCalibration(std::vector<int32_t>* _aidl_return) override;
++    ndk::ScopedAStatus setCalibration(const std::vector<int32_t>& rgb) override;
++};
++
++}  // namespace samsung
++}  // namespace livedisplay
++}  // namespace lineage
++}  // namespace vendor
++}  // namespace aidl
+diff --git a/aidl/livedisplay/include/livedisplay/samsung/SunlightEnhancement.h b/aidl/livedisplay/include/livedisplay/samsung/SunlightEnhancement.h
+new file mode 100644
+index 0000000..9a3af0f
+--- /dev/null
++++ b/aidl/livedisplay/include/livedisplay/samsung/SunlightEnhancement.h
+@@ -0,0 +1,29 @@
++/*
++ * SPDX-FileCopyrightText: 2019-2025 The LineageOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#pragma once
++
++#include <aidl/vendor/lineage/livedisplay/BnSunlightEnhancement.h>
++
++namespace aidl {
++namespace vendor {
++namespace lineage {
++namespace livedisplay {
++namespace samsung {
++
++class SunlightEnhancement : public BnSunlightEnhancement {
++  public:
++    bool isSupported();
++
++    // Methods from ::aidl::vendor::lineage::livedisplay::BnSunlightEnhancement follow.
++    ndk::ScopedAStatus getEnabled(bool* _aidl_return) override;
++    ndk::ScopedAStatus setEnabled(bool enabled) override;
++};
++
++}  // namespace samsung
++}  // namespace livedisplay
++}  // namespace lineage
++}  // namespace vendor
++}  // namespace aidl
+diff --git a/aidl/livedisplay/service.cpp b/aidl/livedisplay/service.cpp
+new file mode 100644
+index 0000000..e384bf5
+--- /dev/null
++++ b/aidl/livedisplay/service.cpp
+@@ -0,0 +1,47 @@
++/*
++ * SPDX-FileCopyrightText: 2019-2026 The LineageOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#define LOG_TAG "vendor.lineage.livedisplay-service.beyond2qlte"
++
++#include <android-base/logging.h>
++#include <android/binder_manager.h>
++#include <android/binder_process.h>
++#include <livedisplay/samsung/DisplayColorCalibration.h>
++#include <livedisplay/samsung/SunlightEnhancement.h>
++
++using ::aidl::vendor::lineage::livedisplay::samsung::DisplayColorCalibration;
++using ::aidl::vendor::lineage::livedisplay::samsung::SunlightEnhancement;
++
++int main() {
++    ABinderProcess_setThreadPoolMaxThreadCount(0);
++
++    std::shared_ptr<DisplayColorCalibration> dcc =
++            ndk::SharedRefBase::make<DisplayColorCalibration>();
++    std::shared_ptr<SunlightEnhancement> se =
++            ndk::SharedRefBase::make<SunlightEnhancement>();
++    bool registered = false;
++
++    if (dcc && dcc->isSupported()) {
++        const std::string instance = std::string(DisplayColorCalibration::descriptor) + "/default";
++        binder_status_t status = AServiceManager_addService(dcc->asBinder().get(), instance.c_str());
++        CHECK_EQ(status, STATUS_OK) << "Could not register DisplayColorCalibration: " << status;
++        registered = true;
++    }
++
++    if (se && se->isSupported()) {
++        const std::string instance = std::string(SunlightEnhancement::descriptor) + "/default";
++        binder_status_t status = AServiceManager_addService(se->asBinder().get(), instance.c_str());
++        CHECK_EQ(status, STATUS_OK) << "Could not register SunlightEnhancement: " << status;
++        registered = true;
++    }
++
++    if (!registered) {
++        LOG(WARNING) << "No LiveDisplay sysfs feature supported; exiting.";
++        return 0;
++    }
++
++    ABinderProcess_joinThreadPool();
++    return EXIT_FAILURE;  // should not reach
++}
+diff --git a/aidl/livedisplay/vendor.lineage.livedisplay-service.beyond2qlte.rc b/aidl/livedisplay/vendor.lineage.livedisplay-service.beyond2qlte.rc
+new file mode 100644
+index 0000000..865cb49
+--- /dev/null
++++ b/aidl/livedisplay/vendor.lineage.livedisplay-service.beyond2qlte.rc
+@@ -0,0 +1,10 @@
++on boot
++    chown system system /sys/class/mdnie/mdnie/outdoor
++    chown system system /sys/class/mdnie/mdnie/sensorRGB
++    chmod 0664 /sys/class/mdnie/mdnie/outdoor
++    chmod 0664 /sys/class/mdnie/mdnie/sensorRGB
++
++service vendor.livedisplay_beyond2qlte /vendor/bin/hw/vendor.lineage.livedisplay-service.beyond2qlte
++    class late_start
++    user system
++    group system
+diff --git a/aidl/powershare/Android.bp b/aidl/powershare/Android.bp
+new file mode 100644
+index 0000000..bc42dcc
+--- /dev/null
++++ b/aidl/powershare/Android.bp
+@@ -0,0 +1,22 @@
++// Keep the Android 17 C++ runtime out of the legacy vendor library namespace.
++cc_binary {
++    name: "vendor.lineage.powershare-service.beyond2qlte",
++    relative_install_path: "hw",
++    init_rc: ["vendor.lineage.powershare-service.beyond2qlte.rc"],
++    vendor: true,
++    local_include_dirs: ["."],
++    srcs: [
++        "PowerShare.cpp",
++        "service.cpp",
++    ],
++    static_libs: [
++        "libbase",
++        "vendor.lineage.powershare-V1-ndk",
++    ],
++    shared_libs: [
++        "libbinder_ndk",
++        "liblog",
++    ],
++    stl: "c++_static",
++    ldflags: ["-Wl,--exclude-libs,ALL"],
++}
+diff --git a/aidl/powershare/PowerShare.cpp b/aidl/powershare/PowerShare.cpp
+new file mode 100644
+index 0000000..54383de
+--- /dev/null
++++ b/aidl/powershare/PowerShare.cpp
+@@ -0,0 +1,69 @@
++/*
++ * SPDX-FileCopyrightText: 2025 The LineageOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#define LOG_TAG "vendor.lineage.powershare-service.samsung"
++
++#include "PowerShare.h"
++
++#include <android-base/file.h>
++#include <android-base/logging.h>
++#include <android-base/strings.h>
++
++#include <samsung_powershare.h>
++
++using ::android::base::ReadFileToString;
++using ::android::base::Trim;
++using ::android::base::WriteStringToFile;
++
++namespace aidl {
++namespace vendor {
++namespace lineage {
++namespace powershare {
++
++ndk::ScopedAStatus PowerShare::getMinBattery(int32_t* _aidl_return) {
++    std::string value;
++    if (!ReadFileToString(POWERSHARE_STOP_CAPACITY_PATH, &value)) {
++        LOG(ERROR) << "Failed to get PowerShare minimum battery level";
++        return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++    }
++
++    *_aidl_return = std::stoi(value);
++    return ndk::ScopedAStatus::ok();
++}
++
++ndk::ScopedAStatus PowerShare::isEnabled(bool* _aidl_return) {
++    std::string value;
++    if (!ReadFileToString(POWERSHARE_PATH, &value)) {
++        LOG(ERROR) << "Failed to read current PowerShare state";
++        return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++    }
++
++    *_aidl_return = Trim(value) == POWERSHARE_ENABLED;
++    return ndk::ScopedAStatus::ok();
++}
++
++ndk::ScopedAStatus PowerShare::setEnabled(bool enable) {
++    std::string value = enable ? POWERSHARE_ENABLED : POWERSHARE_DISABLED;
++    if (!WriteStringToFile(value, POWERSHARE_PATH)) {
++        LOG(ERROR) << "Failed to write PowerShare state";
++        return ndk::ScopedAStatus::fromExceptionCode(EX_SERVICE_SPECIFIC);
++    }
++
++    return ndk::ScopedAStatus::ok();
++}
++
++ndk::ScopedAStatus PowerShare::setMinBattery(int32_t minBattery) {
++    if (!WriteStringToFile(std::to_string(minBattery), POWERSHARE_STOP_CAPACITY_PATH)) {
++        LOG(ERROR) << "Failed to set PowerShare minimum battery level";
++        return ndk::ScopedAStatus::fromExceptionCode(EX_SERVICE_SPECIFIC);
++    }
++
++    return ndk::ScopedAStatus::ok();
++}
++
++}  // namespace powershare
++}  // namespace lineage
++}  // namespace vendor
++}  // namespace aidl
+diff --git a/aidl/powershare/PowerShare.h b/aidl/powershare/PowerShare.h
+new file mode 100644
+index 0000000..5888be0
+--- /dev/null
++++ b/aidl/powershare/PowerShare.h
+@@ -0,0 +1,26 @@
++/*
++ * SPDX-FileCopyrightText: 2025 The LineageOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#pragma once
++
++#include <aidl/vendor/lineage/powershare/BnPowerShare.h>
++
++namespace aidl {
++namespace vendor {
++namespace lineage {
++namespace powershare {
++
++class PowerShare : public BnPowerShare {
++  public:
++    ndk::ScopedAStatus getMinBattery(int32_t* _aidl_return) override;
++    ndk::ScopedAStatus isEnabled(bool* _aidl_return) override;
++    ndk::ScopedAStatus setEnabled(bool enable) override;
++    ndk::ScopedAStatus setMinBattery(int32_t minBattery) override;
++};
++
++}  // namespace powershare
++}  // namespace lineage
++}  // namespace vendor
++}  // namespace aidl
+diff --git a/aidl/powershare/samsung_powershare.h b/aidl/powershare/samsung_powershare.h
+new file mode 100644
+index 0000000..f85dcbd
+--- /dev/null
++++ b/aidl/powershare/samsung_powershare.h
+@@ -0,0 +1,12 @@
++/*
++ * SPDX-FileCopyrightText: 2025 The LineageOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#pragma once
++
++#define POWERSHARE_DISABLED "0"
++#define POWERSHARE_ENABLED "1"
++
++#define POWERSHARE_PATH "/sys/class/power_supply/battery/wc_tx_en"
++#define POWERSHARE_STOP_CAPACITY_PATH "/sys/class/power_supply/battery/wc_tx_stop_capacity"
+diff --git a/aidl/powershare/service.cpp b/aidl/powershare/service.cpp
+new file mode 100644
+index 0000000..72e974b
+--- /dev/null
++++ b/aidl/powershare/service.cpp
+@@ -0,0 +1,25 @@
++/*
++ * SPDX-FileCopyrightText: 2025 The LineageOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#include "PowerShare.h"
++
++#include <android-base/logging.h>
++#include <android/binder_manager.h>
++#include <android/binder_process.h>
++
++using aidl::vendor::lineage::powershare::PowerShare;
++
++int main() {
++    ABinderProcess_setThreadPoolMaxThreadCount(0);
++    std::shared_ptr<PowerShare> powershare = ndk::SharedRefBase::make<PowerShare>();
++
++    const std::string instance = std::string(PowerShare::descriptor) + "/default";
++    binder_status_t status =
++            AServiceManager_addService(powershare->asBinder().get(), instance.c_str());
++    CHECK_EQ(status, STATUS_OK);
++
++    ABinderProcess_joinThreadPool();
++    return EXIT_FAILURE;  // should not reach
++}
+diff --git a/aidl/powershare/vendor.lineage.powershare-service.beyond2qlte.rc b/aidl/powershare/vendor.lineage.powershare-service.beyond2qlte.rc
+new file mode 100644
+index 0000000..c5ca499
+--- /dev/null
++++ b/aidl/powershare/vendor.lineage.powershare-service.beyond2qlte.rc
+@@ -0,0 +1,10 @@
++on boot
++    chown system system /sys/class/power_supply/battery/wc_tx_en
++    chown system system /sys/class/power_supply/battery/wc_tx_stop_capacity
++    chmod 0664 /sys/class/power_supply/battery/wc_tx_en
++    chmod 0664 /sys/class/power_supply/battery/wc_tx_stop_capacity
++
++service vendor.powershare_beyond2qlte /vendor/bin/hw/vendor.lineage.powershare-service.beyond2qlte
++    class late_start
++    user system
++    group system
+diff --git a/aidl/touch/Android.bp b/aidl/touch/Android.bp
+new file mode 100644
+index 0000000..289c36f
+--- /dev/null
++++ b/aidl/touch/Android.bp
+@@ -0,0 +1,22 @@
++// Keep the Android 17 C++ runtime out of the legacy vendor library namespace.
++cc_binary {
++    name: "vendor.lineage.touch-service.beyond2qlte",
++    relative_install_path: "hw",
++    init_rc: ["vendor.lineage.touch-service.beyond2qlte.rc"],
++    vendor: true,
++    local_include_dirs: ["."],
++    srcs: [
++        "GloveMode.cpp",
++        "service.cpp",
++    ],
++    static_libs: [
++        "libbase",
++        "vendor.lineage.touch-V1-ndk",
++    ],
++    shared_libs: [
++        "libbinder_ndk",
++        "liblog",
++    ],
++    stl: "c++_static",
++    ldflags: ["-Wl,--exclude-libs,ALL"],
++}
+diff --git a/aidl/touch/GloveMode.cpp b/aidl/touch/GloveMode.cpp
+new file mode 100644
+index 0000000..369cfe0
+--- /dev/null
++++ b/aidl/touch/GloveMode.cpp
+@@ -0,0 +1,49 @@
++/*
++ * SPDX-FileCopyrightText: 2025 The LineageOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#include <fstream>
++
++#include "GloveMode.h"
++
++namespace aidl {
++namespace vendor {
++namespace lineage {
++namespace touch {
++
++bool GloveMode::isSupported() {
++    std::ifstream file(TSP_CMD_LIST_NODE);
++    if (file.is_open()) {
++        std::string line;
++        while (getline(file, line)) {
++            if (!line.compare("glove_mode")) return true;
++        }
++        file.close();
++    }
++    return false;
++}
++
++ndk::ScopedAStatus GloveMode::getEnabled(bool* _aidl_return) {
++    std::ifstream file(TSP_CMD_RESULT_NODE);
++    if (file.is_open()) {
++        std::string line;
++        getline(file, line);
++        *_aidl_return = !line.compare("glove_mode,1:OK");
++        file.close();
++    }
++
++    return ndk::ScopedAStatus::ok();
++}
++
++ndk::ScopedAStatus GloveMode::setEnabled(bool enabled) {
++    std::ofstream file(TSP_CMD_NODE);
++    file << "glove_mode," << (enabled ? "1" : "0");
++
++    return ndk::ScopedAStatus::ok();
++}
++
++}  // namespace touch
++}  // namespace lineage
++}  // namespace vendor
++}  // namespace aidl
+diff --git a/aidl/touch/GloveMode.h b/aidl/touch/GloveMode.h
+new file mode 100644
+index 0000000..5799b19
+--- /dev/null
++++ b/aidl/touch/GloveMode.h
+@@ -0,0 +1,27 @@
++/*
++ * SPDX-FileCopyrightText: 2025 The LineageOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#pragma once
++
++#include <aidl/vendor/lineage/touch/BnGloveMode.h>
++#include <samsung_touch.h>
++
++namespace aidl {
++namespace vendor {
++namespace lineage {
++namespace touch {
++
++class GloveMode : public BnGloveMode {
++  public:
++    bool isSupported();
++
++    ndk::ScopedAStatus getEnabled(bool* _aidl_return) override;
++    ndk::ScopedAStatus setEnabled(bool enabled) override;
++};
++
++}  // namespace touch
++}  // namespace lineage
++}  // namespace vendor
++}  // namespace aidl
+diff --git a/aidl/touch/samsung_touch.h b/aidl/touch/samsung_touch.h
+new file mode 100644
+index 0000000..b376a73
+--- /dev/null
++++ b/aidl/touch/samsung_touch.h
+@@ -0,0 +1,25 @@
++/*
++ * SPDX-FileCopyrightText: 2021-2025 The LineageOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#pragma once
++
++/*
++ * Board specific nodes
++ *
++ * If your kernel exposes these controls in another place, you can either
++ * symlink to the locations given here, or override this header in your
++ * device tree.
++ */
++
++// For GloveMode, HighTouchPollingRate and StylusMode
++#define TSP_CMD_LIST_NODE "/sys/class/sec/tsp/cmd_list"
++#define TSP_CMD_RESULT_NODE "/sys/class/sec/tsp/cmd_result"
++#define TSP_CMD_NODE "/sys/class/sec/tsp/cmd"
++
++// For KeyDisabler
++#define KEY_DISABLER_NODE "/sys/class/sec/sec_touchkey/input/enabled"
++
++// For TouchscreenGesture
++#define EPEN_GESTURE_NODE "/sys/class/sec/sec_epen/epen_gestures"
+diff --git a/aidl/touch/service.cpp b/aidl/touch/service.cpp
+new file mode 100644
+index 0000000..3ac7e68
+--- /dev/null
++++ b/aidl/touch/service.cpp
+@@ -0,0 +1,31 @@
++/*
++ * SPDX-FileCopyrightText: 2025-2026 The LineageOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#define LOG_TAG "vendor.lineage.touch-service.beyond2qlte"
++
++#include "GloveMode.h"
++
++#include <android-base/logging.h>
++#include <android/binder_manager.h>
++#include <android/binder_process.h>
++
++using aidl::vendor::lineage::touch::GloveMode;
++
++int main() {
++    ABinderProcess_setThreadPoolMaxThreadCount(0);
++
++    std::shared_ptr<GloveMode> gm = ndk::SharedRefBase::make<GloveMode>();
++    if (gm->isSupported()) {
++        const std::string gm_instance = std::string(GloveMode::descriptor) + "/default";
++        binder_status_t status = AServiceManager_addService(gm->asBinder().get(), gm_instance.c_str());
++        CHECK_EQ(status, STATUS_OK) << "Failed to add service " << gm_instance << " " << status;
++    } else {
++        LOG(WARNING) << "GloveMode is not supported on this panel; exiting cleanly.";
++        return 0;
++    }
++
++    ABinderProcess_joinThreadPool();
++    return EXIT_FAILURE;  // should not reach
++}
+diff --git a/aidl/touch/vendor.lineage.touch-service.beyond2qlte.rc b/aidl/touch/vendor.lineage.touch-service.beyond2qlte.rc
+new file mode 100644
+index 0000000..100953e
+--- /dev/null
++++ b/aidl/touch/vendor.lineage.touch-service.beyond2qlte.rc
+@@ -0,0 +1,8 @@
++on boot
++    chown system radio /sys/class/sec/tsp/cmd
++    chmod 0664 /sys/class/sec/tsp/cmd
++
++service vendor.touch_beyond2qlte /vendor/bin/hw/vendor.lineage.touch-service.beyond2qlte
++    class late_start
++    user system
++    group system
+diff --git a/aidl/vibrator/Android.bp b/aidl/vibrator/Android.bp
+new file mode 100644
+index 0000000..3bb658c
+--- /dev/null
++++ b/aidl/vibrator/Android.bp
+@@ -0,0 +1,22 @@
++// Keep the Android 17 C++ runtime out of the legacy vendor library namespace.
++cc_binary {
++    name: "android.hardware.vibrator-service.samsung.beyond2qlte",
++    relative_install_path: "hw",
++    init_rc: ["android.hardware.vibrator-service.samsung.beyond2qlte.rc"],
++    vendor: true,
++    srcs: [
++        "Vibrator.cpp",
++        "owt.c",
++        "service.cpp",
++    ],
++    static_libs: [
++        "libbase",
++        "android.hardware.vibrator-V2-ndk",
++    ],
++    shared_libs: [
++        "libbinder_ndk",
++        "liblog",
++    ],
++    stl: "c++_static",
++    ldflags: ["-Wl,--exclude-libs,ALL"],
++}
+diff --git a/aidl/vibrator/Vibrator.cpp b/aidl/vibrator/Vibrator.cpp
+new file mode 100644
+index 0000000..0c9adac
+--- /dev/null
++++ b/aidl/vibrator/Vibrator.cpp
+@@ -0,0 +1,583 @@
++/*
++ * Copyright (C) 2021-2026 The LineageOS Project
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#include "Vibrator.h"
++extern "C" {
++#include "owt.h"
++}
++
++#include <android-base/file.h>
++#include <android-base/logging.h>
++#include <android-base/properties.h>
++
++#include <fcntl.h>
++#include <cmath>
++#include <fstream>
++#include <iostream>
++#include <map>
++#include <thread>
++
++#include <linux/input.h>
++
++using android::base::ReadFileToString;
++
++namespace aidl {
++namespace android {
++namespace hardware {
++namespace vibrator {
++
++const std::string kVibratorPropPrefix = "ro.vendor.vibrator_hal.";
++const std::string kVibratorPropDuration = "_duration";
++
++static std::map<Effect, HapticEffectSpec> CP_TRIGGER_EFFECTS{{Effect::CLICK, {10, 50}},
++                                                             {Effect::DOUBLE_CLICK, {14, 250}},
++                                                             {Effect::TICK, {50, 25}},
++                                                             {Effect::HEAVY_CLICK, {23, 100}},
++                                                             {Effect::TEXTURE_TICK, {50, 25}}};
++
++static std::map<Effect, HapticEffectSpec> FF_EFFECT_IDS{{Effect::CLICK, {1, 50}},
++                                                        {Effect::DOUBLE_CLICK, {5, 250}},
++                                                        {Effect::TICK, {41, 25}},
++                                                        {Effect::HEAVY_CLICK, {14, 100}},
++                                                        {Effect::TEXTURE_TICK, {41, 25}}};
++
++static std::map<CompositePrimitive, HapticEffectSpec> FF_PRIMITIVE_IDS{
++        {CompositePrimitive::NOOP, {0, 0}},           {CompositePrimitive::CLICK, {1, 20}},
++        {CompositePrimitive::THUD, {124, 300}},       {CompositePrimitive::SPIN, {123, 130}},
++        {CompositePrimitive::QUICK_RISE, {121, 150}}, {CompositePrimitive::SLOW_RISE, {122, 500}},
++        {CompositePrimitive::QUICK_FALL, {120, 100}}, {CompositePrimitive::LIGHT_TICK, {41, 20}},
++        {CompositePrimitive::LOW_TICK, {119, 20}},
++};
++
++#ifdef VIBRATOR_SUPPORTS_DURATION_AMPLITUDE_CONTROL
++static std::map<EffectStrength, float> DURATION_AMPLITUDE = {
++        {EffectStrength::LIGHT, DURATION_AMPLITUDE_LIGHT},
++        {EffectStrength::MEDIUM, DURATION_AMPLITUDE_MEDIUM},
++        {EffectStrength::STRONG, DURATION_AMPLITUDE_STRONG}};
++#endif
++
++/*
++ * Write value to path and close file.
++ */
++template <typename T>
++static ndk::ScopedAStatus writeNode(const std::string& path, const T& value) {
++    std::ofstream node(path);
++    if (!node) {
++        LOG(ERROR) << "Failed to open: " << path;
++        return ndk::ScopedAStatus::fromStatus(STATUS_UNKNOWN_ERROR);
++    }
++
++    LOG(DEBUG) << "writeNode node: " << path << " value: " << value;
++
++    node << value << std::endl;
++    if (!node) {
++        LOG(ERROR) << "Failed to write: " << value;
++        return ndk::ScopedAStatus::fromStatus(STATUS_UNKNOWN_ERROR);
++    }
++
++    return ndk::ScopedAStatus::ok();
++}
++
++static bool nodeExists(const std::string& path) {
++    std::ofstream f(path.c_str());
++    return f.good();
++}
++
++static int getIntProperty(const std::string& key, int def) {
++    return ::android::base::GetIntProperty(kVibratorPropPrefix + key, def);
++}
++
++Vibrator::Vibrator() {
++    mIsTimedOutVibrator = nodeExists(VIBRATOR_TIMEOUT_PATH);
++    if (mIsTimedOutVibrator) {
++        CP_TRIGGER_EFFECTS[Effect::CLICK].durationMs =
++                getIntProperty("click" + kVibratorPropDuration, 10);
++        CP_TRIGGER_EFFECTS[Effect::TICK].durationMs =
++                getIntProperty("tick" + kVibratorPropDuration, 5);
++        CP_TRIGGER_EFFECTS[Effect::TEXTURE_TICK].durationMs =
++                getIntProperty("texture_tick" + kVibratorPropDuration, 5);
++    } else {
++        for (const auto& file : std::filesystem::directory_iterator("/dev/input")) {
++            auto fd = open(file.path().c_str(), O_RDWR);
++            if (fd != -1) {
++                char name[32];
++                ioctl(fd, EVIOCGNAME(sizeof(name)), name);
++                if (strcmp("sec_vibrator_inputff", name) == 0) {
++                    mVibratorFd = fd;
++                    mIsForceFeedbackVibrator = true;
++                    writeNode("/sys/class/sec_vib_inputff/control/use_sep_index", 1);
++                    if (nodeExists(VIBRATOR_FUNCTIONS_PATH)) {
++                        std::string contents;
++                        if (ReadFileToString(VIBRATOR_FUNCTIONS_PATH, &contents)) {
++                            if (contents.find("COMMON_INPUTFF_INTERFACE") != std::string::npos) {
++                                mUsesCommonFFInterface = true;
++                            }
++                            if (contents.find("PRIMITIVE_EFFECT_COMPOSE") != std::string::npos) {
++                                mSupportsPrimitives = true;
++                            }
++                        }
++                    }
++                    break;
++                }
++                close(fd);
++            }
++        }
++    }
++    mHasTimedOutIntensity = nodeExists(VIBRATOR_INTENSITY_PATH);
++    mHasTimedOutEffect = nodeExists(VIBRATOR_CP_TRIGGER_PATH);
++}
++
++ndk::ScopedAStatus Vibrator::getCapabilities(int32_t* _aidl_return) {
++    *_aidl_return = IVibrator::CAP_ON_CALLBACK | IVibrator::CAP_PERFORM_CALLBACK |
++                    IVibrator::CAP_EXTERNAL_CONTROL /*| IVibrator::CAP_COMPOSE_EFFECTS |
++                    IVibrator::CAP_ALWAYS_ON_CONTROL*/
++            ;
++
++#ifdef VIBRATOR_SUPPORTS_DURATION_AMPLITUDE_CONTROL
++    *_aidl_return |= IVibrator::CAP_AMPLITUDE_CONTROL | IVibrator::CAP_EXTERNAL_AMPLITUDE_CONTROL;
++#else
++    if (mHasTimedOutIntensity)
++        *_aidl_return |=
++                IVibrator::CAP_AMPLITUDE_CONTROL | IVibrator::CAP_EXTERNAL_AMPLITUDE_CONTROL;
++#endif
++
++    if (mIsForceFeedbackVibrator) {
++        *_aidl_return |= IVibrator::CAP_AMPLITUDE_CONTROL;
++        if (mSupportsPrimitives) {
++            *_aidl_return |= IVibrator::CAP_COMPOSE_EFFECTS;
++        }
++    }
++
++    return ndk::ScopedAStatus::ok();
++}
++
++ndk::ScopedAStatus Vibrator::off() {
++    return activate(0);
++}
++
++ndk::ScopedAStatus Vibrator::on(int32_t timeoutMs,
++                                const std::shared_ptr<IVibratorCallback>& callback) {
++    ndk::ScopedAStatus status;
++
++    if (mHasTimedOutEffect) {
++        writeNode(VIBRATOR_CP_TRIGGER_PATH, 0);  // Clear all effects
++    }
++
++    if (mIsForceFeedbackVibrator) {
++        uploadFFEffect({0}, timeoutMs);
++    }
++
++#ifdef VIBRATOR_SUPPORTS_DURATION_AMPLITUDE_CONTROL
++    timeoutMs *= mDurationAmplitude;
++#endif
++
++    status = activate(timeoutMs);
++
++    if (callback != nullptr) {
++        std::thread([=] {
++            LOG(DEBUG) << "Starting on on another thread";
++            usleep(timeoutMs * 1000);
++            LOG(DEBUG) << "Notifying on complete";
++            if (!callback->onComplete().isOk()) {
++                LOG(ERROR) << "Failed to call onComplete";
++            }
++        }).detach();
++    }
++
++    return status;
++}
++
++ndk::ScopedAStatus Vibrator::perform(Effect effect, EffectStrength strength,
++                                     const std::shared_ptr<IVibratorCallback>& callback,
++                                     int32_t* _aidl_return) {
++    ndk::ScopedAStatus status;
++    float amplitude = strengthToAmplitude(strength, &status);
++    uint32_t ms = 1000;
++
++    if (!status.isOk()) {
++        return status;
++    }
++
++    if (mIsTimedOutVibrator) {
++        activate(0);
++    }
++
++    setAmplitude(amplitude);
++
++    if (mIsForceFeedbackVibrator) {
++        HapticEffectSpec effectSpec = FF_EFFECT_IDS[effect];
++        if (mUsesCommonFFInterface) {
++            uploadFFEffect({effectSpec.id}, 0);
++        } else {
++            uploadFFEffect({0, effectSpec.id}, 0);
++        }
++        ms = effectSpec.durationMs;
++    } else if (mHasTimedOutEffect && CP_TRIGGER_EFFECTS.contains(effect)) {
++        writeNode(VIBRATOR_CP_TRIGGER_PATH, CP_TRIGGER_EFFECTS[effect].id);
++        ms = CP_TRIGGER_EFFECTS[effect].durationMs;
++    } else {
++        if (effect == Effect::DOUBLE_CLICK || effect == Effect::HEAVY_CLICK)
++            return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
++        ms = CP_TRIGGER_EFFECTS[effect].durationMs;
++        *_aidl_return = ms;
++#ifdef VIBRATOR_SUPPORTS_DURATION_AMPLITUDE_CONTROL
++        *_aidl_return *= DURATION_AMPLITUDE[strength];
++#endif
++        return on(ms, callback);
++    }
++
++    status = activate(ms);
++
++    if (callback != nullptr) {
++        std::thread([=] {
++            LOG(DEBUG) << "Starting perform on another thread";
++            usleep(ms * 1000);
++            LOG(DEBUG) << "Notifying perform complete";
++            callback->onComplete();
++        }).detach();
++    }
++
++    *_aidl_return = ms;
++    return status;
++}
++
++ndk::ScopedAStatus Vibrator::getSupportedEffects(std::vector<Effect>* _aidl_return) {
++    *_aidl_return = {Effect::CLICK, Effect::TICK, Effect::TEXTURE_TICK};
++
++    if (mHasTimedOutEffect) {
++        for (const auto& effect : CP_TRIGGER_EFFECTS) {
++            _aidl_return->push_back(effect.first);
++        }
++    }
++
++    if (mIsForceFeedbackVibrator) {
++        for (const auto& effect : FF_EFFECT_IDS) {
++            _aidl_return->push_back(effect.first);
++        }
++    }
++
++    return ndk::ScopedAStatus::ok();
++}
++
++ndk::ScopedAStatus Vibrator::setAmplitude(float amplitude) {
++    uint32_t intensity;
++
++    if (amplitude <= 0.0f || amplitude > 1.0f) {
++        return ndk::ScopedAStatus(AStatus_fromExceptionCode(EX_ILLEGAL_ARGUMENT));
++    }
++
++#ifdef VIBRATOR_SUPPORTS_DURATION_AMPLITUDE_CONTROL
++    mDurationAmplitude = durationAmplitude(amplitude);
++#endif
++
++    LOG(DEBUG) << "Setting amplitude: " << amplitude;
++
++    intensity = amplitude * INTENSITY_MAX;
++
++#ifndef VIBRATOR_SUPPORTS_DURATION_AMPLITUDE_CONTROL
++    LOG(DEBUG) << "Setting intensity: " << intensity;
++
++    if (mHasTimedOutIntensity) {
++        return writeNode(VIBRATOR_INTENSITY_PATH, intensity);
++    }
++
++    if (mIsForceFeedbackVibrator) {
++        struct input_event event{
++                .type = EV_FF,
++                .code = FF_GAIN,
++                .value = static_cast<__s32>(intensity),
++        };
++        if (write(mVibratorFd, &event, sizeof(event)) == -1)
++            return ndk::ScopedAStatus::fromExceptionCode(STATUS_UNKNOWN_ERROR);
++        return ndk::ScopedAStatus::ok();
++    }
++#endif
++
++    return ndk::ScopedAStatus::ok();
++}
++
++ndk::ScopedAStatus Vibrator::setExternalControl(bool enabled) {
++    if (mEnabled) {
++        LOG(WARNING) << "Setting external control while the vibrator is enabled is "
++                        "unsupported!";
++        return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++    }
++
++    LOG(INFO) << "ExternalControl: " << mExternalControl << " -> " << enabled;
++    mExternalControl = enabled;
++    return ndk::ScopedAStatus::ok();
++}
++
++ndk::ScopedAStatus Vibrator::getCompositionDelayMax(int32_t* _aidl_return) {
++    if (!mSupportsPrimitives)
++        return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++
++    *_aidl_return = (mUsesCommonFFInterface ? COMMON_MAX_COMPOSE_DELAY : WT_MAX_DELAY);
++    return ndk::ScopedAStatus::ok();
++}
++
++ndk::ScopedAStatus Vibrator::getCompositionSizeMax(int32_t* _aidl_return) {
++    if (!mSupportsPrimitives)
++        return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++
++    *_aidl_return = (mUsesCommonFFInterface ? COMMON_MAX_COMPOSE_EFFECT / 2 : WT_MAX_SECTIONS - 1);
++    return ndk::ScopedAStatus::ok();
++}
++
++ndk::ScopedAStatus Vibrator::getSupportedPrimitives(std::vector<CompositePrimitive>* _aidl_return) {
++    if (!mSupportsPrimitives)
++        return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++
++    for (auto primitive : FF_PRIMITIVE_IDS) _aidl_return->push_back(primitive.first);
++
++    return ndk::ScopedAStatus::ok();
++}
++
++ndk::ScopedAStatus Vibrator::getPrimitiveDuration(CompositePrimitive primitive,
++                                                  int32_t* _aidl_return) {
++    if (!mSupportsPrimitives || (FF_PRIMITIVE_IDS.find(primitive) == FF_PRIMITIVE_IDS.end()))
++        return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++
++    *_aidl_return = FF_PRIMITIVE_IDS.at(primitive).durationMs;
++    return ndk::ScopedAStatus::ok();
++}
++
++ndk::ScopedAStatus Vibrator::compose(const std::vector<CompositeEffect>& composite,
++                                     const std::shared_ptr<IVibratorCallback>& callback) {
++    if (!mSupportsPrimitives)
++        return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++
++    int32_t maxCompositeSize;
++    if (composite.empty() || !getCompositionSizeMax(&maxCompositeSize).isOk() ||
++        composite.size() > maxCompositeSize)
++        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
++
++    int totalDuration = 0;
++    std::string owt_effect_str;
++    struct common_inputff_effects common_composite = {};
++    int32_t maxDelay;
++    getCompositionDelayMax(&maxDelay);
++    for (auto segment : composite) {
++        if (segment.delayMs < 0 || segment.delayMs > maxDelay)
++            return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
++
++        if (!FF_PRIMITIVE_IDS.contains(segment.primitive) || segment.scale < 0 || segment.scale > 1)
++            return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
++
++        if (segment.primitive == CompositePrimitive::NOOP) {
++            // No haptic effect. Used to generate extended delays between primitives.
++            if (segment.delayMs > 0) {
++                if (mUsesCommonFFInterface) {
++                    common_composite.effects[common_composite.num_of_effects++] = {
++                            0, 0, 0, segment.delayMs, 0};
++                } else {
++                    owt_effect_str.append(std::format("{} ", segment.delayMs));
++                }
++            }
++            totalDuration += segment.delayMs;
++            continue;
++        }
++
++        // Consider 15% the lowest "feelable" amplitude
++        int scale = round(segment.scale * 85 + 15);
++
++        int id = FF_PRIMITIVE_IDS[segment.primitive].id;
++
++        int primitiveDuration = 0;
++        getPrimitiveDuration(segment.primitive, &primitiveDuration);
++        totalDuration += primitiveDuration + segment.delayMs;
++
++        if (mUsesCommonFFInterface) {
++            if (segment.delayMs > 0) {
++                common_composite.effects[common_composite.num_of_effects++] = {0, 0, 0,
++                                                                               segment.delayMs, 0};
++            }
++            common_composite.effects[common_composite.num_of_effects++] = {FF_PERIODIC, id, scale,
++                                                                           primitiveDuration, 0};
++        } else {  // Cirrus OWT
++            owt_effect_str.append(
++                    segment.delayMs == 0
++                            ? std::format("{}.{},", cirrusEffectId(id), scale)
++                            : std::format("{} {}.{},", segment.delayMs, cirrusEffectId(id), scale));
++        }
++    }
++
++    setAmplitude(1);
++
++    std::vector<int16_t> effectData;
++    if (mUsesCommonFFInterface) {
++        auto data = (int16_t*)&common_composite;
++        effectData.assign(data, data + sizeof(common_composite) / sizeof(int16_t));
++    } else {
++        int16_t data[WT_TYPE12_PWLE_SINGLE_PACKED_MAX / 2];
++        int num_bytes = get_owt_data(owt_effect_str.data(), (uint8_t*)data);
++        if (!num_bytes) return ndk::ScopedAStatus::fromExceptionCode(EX_SERVICE_SPECIFIC);
++        effectData.assign(data, data + num_bytes);
++    }
++    uploadFFEffect(effectData, 0);
++    activate(1);
++    if (callback != nullptr) {
++        std::thread([=] {
++            usleep(totalDuration * 1000);
++            callback->onComplete();
++        }).detach();
++    }
++    return ndk::ScopedAStatus::ok();
++}
++
++ndk::ScopedAStatus Vibrator::getSupportedAlwaysOnEffects(std::vector<Effect>* /*_aidl_return*/) {
++    return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++}
++
++ndk::ScopedAStatus Vibrator::alwaysOnEnable(int32_t /*id*/, Effect /*effect*/,
++                                            EffectStrength /*strength*/) {
++    return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++}
++
++ndk::ScopedAStatus Vibrator::alwaysOnDisable(int32_t /*id*/) {
++    return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++}
++
++ndk::ScopedAStatus Vibrator::getResonantFrequency(float* /*_aidl_return*/) {
++    return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++}
++
++ndk::ScopedAStatus Vibrator::getQFactor(float* /*_aidl_return*/) {
++    return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++}
++
++ndk::ScopedAStatus Vibrator::getFrequencyResolution(float* /*_aidl_return*/) {
++    return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++}
++
++ndk::ScopedAStatus Vibrator::getFrequencyMinimum(float* /*_aidl_return*/) {
++    return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++}
++
++ndk::ScopedAStatus Vibrator::getBandwidthAmplitudeMap(std::vector<float>* /*_aidl_return*/) {
++    return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++}
++
++ndk::ScopedAStatus Vibrator::getPwlePrimitiveDurationMax(int32_t* /*_aidl_return*/) {
++    return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++}
++
++ndk::ScopedAStatus Vibrator::getPwleCompositionSizeMax(int32_t* /*_aidl_return*/) {
++    return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++}
++
++ndk::ScopedAStatus Vibrator::getSupportedBraking(std::vector<Braking>* /*_aidl_return*/) {
++    return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++}
++
++ndk::ScopedAStatus Vibrator::composePwle(const std::vector<PrimitivePwle>& /*composite*/,
++                                         const std::shared_ptr<IVibratorCallback>& /*callback*/) {
++    return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++}
++
++ndk::ScopedAStatus Vibrator::activate(uint32_t timeoutMs) {
++    std::lock_guard<std::mutex> lock{mMutex};
++    if (mIsTimedOutVibrator) {
++        return writeNode(VIBRATOR_TIMEOUT_PATH, timeoutMs);
++    }
++    if (mIsForceFeedbackVibrator) {
++        struct input_event event{
++                .type = EV_FF,
++                .code = 0,
++                .value = timeoutMs != 0,
++        };
++        if (write(mVibratorFd, &event, sizeof(event)) == -1)
++            return ndk::ScopedAStatus::fromExceptionCode(STATUS_UNKNOWN_ERROR);
++        return ndk::ScopedAStatus::ok();
++    }
++    return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++}
++
++ndk::ScopedAStatus Vibrator::uploadFFEffect(std::vector<int16_t> effectData, int timeoutMs) {
++    int ret;
++
++    // Remove previously uploaded effect in case it exists
++    ret = ioctl(mVibratorFd, EVIOCRMFF, 0);
++    if (ret == -1) {
++        LOG(WARNING) << "Failed to remove effect";
++    }
++
++    struct ff_effect effect = {
++            .id = -1,
++            .replay.length = static_cast<uint16_t>(timeoutMs),
++    };
++
++    if (mUsesCommonFFInterface && effectData[0] == 0 && effectData.size() <= sizeof(int)) {
++        effect.type = FF_CONSTANT;
++    } else {
++        effect.type = FF_PERIODIC;
++        effect.u.periodic = {
++                .waveform = FF_CUSTOM,
++                .custom_len = static_cast<uint32_t>(effectData.size()),
++                .custom_data = effectData.data(),
++        };
++    }
++
++    ret = ioctl(mVibratorFd, EVIOCSFF, &effect);
++    if (ret == -1) {
++        LOG(ERROR) << "Effect upload failed: " << errno;
++        return ndk::ScopedAStatus::fromStatus(STATUS_UNKNOWN_ERROR);
++    }
++    return ndk::ScopedAStatus::ok();
++}
++
++float Vibrator::strengthToAmplitude(EffectStrength strength, ndk::ScopedAStatus* status) {
++    *status = ndk::ScopedAStatus::ok();
++
++    switch (strength) {
++        case EffectStrength::LIGHT:
++            return AMPLITUDE_LIGHT;
++        case EffectStrength::MEDIUM:
++            return AMPLITUDE_MEDIUM;
++        case EffectStrength::STRONG:
++            return AMPLITUDE_STRONG;
++    }
++
++    *status = ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++    return 0;
++}
++
++int Vibrator::cirrusEffectId(int id) {
++    /* drivers/vibrator/cs/cs40l26/cs40l26.c - cs40l26_index_mapping */
++    switch (id) {
++        case 0:  // NOOP effect
++        case 1:  // CLICK effect
++        case 100:
++            break;
++        case 119 ... 124:
++            id += 16;
++            break;
++        case 126 ... 127:
++            id += 15;
++            break;
++        default:
++            id += 9;
++            break;
++    }
++    return id;
++}
++
++#ifdef VIBRATOR_SUPPORTS_DURATION_AMPLITUDE_CONTROL
++float Vibrator::durationAmplitude(float amplitude) {
++    if (amplitude == 1) {
++        return DURATION_AMPLITUDE_STRONG;
++    } else if (amplitude >= 0.5) {
++        return DURATION_AMPLITUDE_MEDIUM;
++    }
++
++    return DURATION_AMPLITUDE_LIGHT;
++}
++#endif
++
++}  // namespace vibrator
++}  // namespace hardware
++}  // namespace android
++}  // namespace aidl
+diff --git a/aidl/vibrator/Vibrator.h b/aidl/vibrator/Vibrator.h
+new file mode 100644
+index 0000000..f70f1e6
+--- /dev/null
++++ b/aidl/vibrator/Vibrator.h
+@@ -0,0 +1,128 @@
++/*
++ * Copyright (C) 2021-2026 The LineageOS Project
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#pragma once
++
++#include <aidl/android/hardware/vibrator/BnVibrator.h>
++
++#define INTENSITY_MIN 1000
++#define INTENSITY_MAX 10000
++#define INTENSITY_DEFAULT INTENSITY_MAX
++
++#define AMPLITUDE_LIGHT 0.25
++#define AMPLITUDE_MEDIUM 0.5
++#define AMPLITUDE_STRONG 1
++
++#ifdef VIBRATOR_SUPPORTS_DURATION_AMPLITUDE_CONTROL
++#define DURATION_AMPLITUDE_LIGHT 0.65
++#define DURATION_AMPLITUDE_MEDIUM 0.8
++#define DURATION_AMPLITUDE_STRONG 1
++#endif
++
++#define VIBRATOR_TIMEOUT_PATH "/sys/class/timed_output/vibrator/enable"
++#define VIBRATOR_INTENSITY_PATH "/sys/class/timed_output/vibrator/intensity"
++#define VIBRATOR_CP_TRIGGER_PATH "/sys/class/timed_output/vibrator/cp_trigger_index"
++#define VIBRATOR_FUNCTIONS_PATH "/sys/class/vib_info_class/vib_support_info/functions"
++
++#define COMMON_MAX_COMPOSE_DELAY (1000)
++#define COMMON_MAX_COMPOSE_EFFECT (32)
++
++// include/linux/vibrator/sec_vibrator_inputff.h
++struct common_inputff_effect {
++    int type;
++    int effect_id;
++    int scale;
++    int duration;
++    int frequency;
++};
++struct common_inputff_effects {
++    struct common_inputff_effect effects[COMMON_MAX_COMPOSE_EFFECT];
++    int num_of_effects;
++    int repeat = 0;  // always 0
++};
++
++using ::aidl::android::hardware::vibrator::Braking;
++using ::aidl::android::hardware::vibrator::CompositeEffect;
++using ::aidl::android::hardware::vibrator::CompositePrimitive;
++using ::aidl::android::hardware::vibrator::Effect;
++using ::aidl::android::hardware::vibrator::EffectStrength;
++using ::aidl::android::hardware::vibrator::IVibratorCallback;
++using ::aidl::android::hardware::vibrator::PrimitivePwle;
++
++struct HapticEffectSpec {
++    int16_t id;
++    uint32_t durationMs;
++};
++
++namespace aidl {
++namespace android {
++namespace hardware {
++namespace vibrator {
++
++class Vibrator : public BnVibrator {
++  public:
++    Vibrator();
++    ndk::ScopedAStatus getCapabilities(int32_t* _aidl_return) override;
++    ndk::ScopedAStatus off() override;
++    ndk::ScopedAStatus on(int32_t timeoutMs,
++                          const std::shared_ptr<IVibratorCallback>& callback) override;
++    ndk::ScopedAStatus perform(Effect effect, EffectStrength strength,
++                               const std::shared_ptr<IVibratorCallback>& callback,
++                               int32_t* _aidl_return) override;
++    ndk::ScopedAStatus getSupportedEffects(std::vector<Effect>* _aidl_return) override;
++    ndk::ScopedAStatus setAmplitude(float amplitude) override;
++    ndk::ScopedAStatus setExternalControl(bool enabled) override;
++    ndk::ScopedAStatus getCompositionDelayMax(int32_t* _aidl_return) override;
++    ndk::ScopedAStatus getCompositionSizeMax(int32_t* _aidl_return) override;
++    ndk::ScopedAStatus getSupportedPrimitives(
++            std::vector<CompositePrimitive>* _aidl_return) override;
++    ndk::ScopedAStatus getPrimitiveDuration(CompositePrimitive primitive,
++                                            int32_t* _aidl_return) override;
++    ndk::ScopedAStatus compose(const std::vector<CompositeEffect>& composite,
++                               const std::shared_ptr<IVibratorCallback>& callback) override;
++    ndk::ScopedAStatus getSupportedAlwaysOnEffects(std::vector<Effect>* _aidl_return) override;
++    ndk::ScopedAStatus alwaysOnEnable(int32_t id, Effect effect, EffectStrength strength) override;
++    ndk::ScopedAStatus alwaysOnDisable(int32_t id) override;
++    ndk::ScopedAStatus getResonantFrequency(float* _aidl_return) override;
++    ndk::ScopedAStatus getQFactor(float* _aidl_return) override;
++    ndk::ScopedAStatus getFrequencyResolution(float* _aidl_return) override;
++    ndk::ScopedAStatus getFrequencyMinimum(float* _aidl_return) override;
++    ndk::ScopedAStatus getBandwidthAmplitudeMap(std::vector<float>* _aidl_return) override;
++    ndk::ScopedAStatus getPwlePrimitiveDurationMax(int32_t* _aidl_return) override;
++    ndk::ScopedAStatus getPwleCompositionSizeMax(int32_t* _aidl_return) override;
++    ndk::ScopedAStatus getSupportedBraking(std::vector<Braking>* _aidl_return) override;
++    ndk::ScopedAStatus composePwle(const std::vector<PrimitivePwle>& composite,
++                                   const std::shared_ptr<IVibratorCallback>& callback) override;
++
++  private:
++    ndk::ScopedAStatus activate(uint32_t ms);
++    ndk::ScopedAStatus uploadFFEffect(std::vector<int16_t> effectData, int timeoutMs);
++    static float strengthToAmplitude(EffectStrength strength, ndk::ScopedAStatus* status);
++    int cirrusEffectId(int id);
++
++#ifdef VIBRATOR_SUPPORTS_DURATION_AMPLITUDE_CONTROL
++    static float durationAmplitude(float amplitude);
++    float mDurationAmplitude;
++#endif
++
++    bool mEnabled{false};
++    bool mExternalControl{false};
++    std::mutex mMutex;
++
++    bool mIsTimedOutVibrator;
++    bool mIsForceFeedbackVibrator{false};
++    bool mUsesCommonFFInterface{false};
++    bool mSupportsPrimitives{false};
++    bool mHasTimedOutIntensity;
++    bool mHasTimedOutEffect;
++
++    int mVibratorFd{-1};
++};
++
++}  // namespace vibrator
++}  // namespace hardware
++}  // namespace android
++}  // namespace aidl
+diff --git a/aidl/vibrator/android.hardware.vibrator-service.samsung.beyond2qlte.rc b/aidl/vibrator/android.hardware.vibrator-service.samsung.beyond2qlte.rc
+new file mode 100644
+index 0000000..60bf01e
+--- /dev/null
++++ b/aidl/vibrator/android.hardware.vibrator-service.samsung.beyond2qlte.rc
+@@ -0,0 +1,13 @@
++on boot
++    chown system system /sys/class/timed_output/vibrator/cp_trigger_index
++    chown system system /sys/class/timed_output/vibrator/enable
++    chown system system /sys/class/timed_output/vibrator/intensity
++    chmod 0660 /sys/class/timed_output/vibrator/cp_trigger_index
++    chmod 0660 /sys/class/timed_output/vibrator/enable
++    chmod 0660 /sys/class/timed_output/vibrator/intensity
++
++service vendor.vibrator_beyond2qlte /vendor/bin/hw/android.hardware.vibrator-service.samsung.beyond2qlte
++    class hal
++    user system
++    group system
++    shutdown critical
+diff --git a/aidl/vibrator/owt.c b/aidl/vibrator/owt.c
+new file mode 100644
+index 0000000..589b9f4
+--- /dev/null
++++ b/aidl/vibrator/owt.c
+@@ -0,0 +1,1314 @@
++/*
++ * Copyright 2023 Cirrus Logic Inc.
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ * http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#include "owt.h"
++#include <ctype.h>
++#include <errno.h>
++#include <math.h>
++
++#define min(x, y) (((x) < (y)) ? (x) : (y))
++
++/*
++ * strnchr() - Find character in a given string
++ *
++ * @s: String to search
++ * @count: Number of characters to search
++ * @c: Character being searched for
++ *
++ * Parses @s looking for @c for @count elements or until the end of @s.
++ *
++ * Returns the character being searched for or NULL if not found.
++ *
++ */
++
++static char* strnchr(const char* s, unsigned int count, int c) {
++    while (count--) {
++        if (*s == (char)c) return (char*)s;
++        if (*s++ == '\0') break;
++    }
++    return NULL;
++}
++
++/*
++ * parse_float() - Convert floating point value to integer
++ *
++ * @frac - Floating point value to be converted
++ * @result - Resulting integer
++ * @scale - Multiplier to increase the result by to obtain an integer
++ * @minimum - Minimum allowable value for @result
++ * @maximum - Maximum allowable value for @result
++ *
++ * Returns 0 upon success.
++ * Returns negative errno upon error condition.
++ *
++ */
++static int parse_float(char* frac, int* result, int scale, float min, float max) {
++    float fres;
++
++    errno = 0;
++    fres = strtof(frac, NULL);
++    if (errno) return -errno;
++
++    if (fres < min || fres > max) return -ERANGE;
++
++    *result = roundf(fres * scale);
++
++    return 0;
++}
++
++/*
++ * dspmem_chunk_write() - Write data to dspmem_chunk struct
++ *
++ * @ch: Pointer to dspmem_chunk struct
++ * @nbits: Number of bits to be written
++ * @val: Value to be written
++ *
++ * Returns 0.
++ *
++ */
++static int dspmem_chunk_write(struct dspmem_chunk* ch, int nbits, uint32_t val) {
++    int nwrite, i;
++
++    nwrite = min(24 - ch->cachebits, nbits);
++
++    ch->cache <<= nwrite;
++    ch->cache |= val >> (nbits - nwrite);
++    ch->cachebits += nwrite;
++    nbits -= nwrite;
++
++    if (ch->cachebits == 24) {
++        if (dspmem_chunk_end(ch)) return -ENOSPC;
++
++        ch->cache &= 0xFFFFFF;
++        for (i = 0; i < sizeof(ch->cache); i++, ch->cache <<= 8)
++            *ch->data++ = (ch->cache & 0xFF000000) >> 24;
++
++        ch->bytes += sizeof(ch->cache);
++        ch->cachebits = 0;
++    }
++
++    if (nbits) return dspmem_chunk_write(ch, nbits, val);
++
++    return 0;
++}
++
++/*
++ * dspmem_chunk_flush() - Clear data from given memchunk's cache
++ *
++ * @ch: Pointer to dspmem_chunk struct
++ *
++ * Returns 0.
++ *
++ */
++static int dspmem_chunk_flush(struct dspmem_chunk* ch) {
++    if (!ch->cachebits) return 0;
++
++    return dspmem_chunk_write(ch, 24 - ch->cachebits, 0);
++}
++
++uint16_t gpi_config(bool rising_edge, unsigned int gpi) {
++    uint16_t cfg = 0;
++
++    cfg |= (rising_edge << WVFRM_EDGE_SHIFT);
++    cfg |= (gpi & WVFRM_GPI_MASK) << WVFRM_GPI_SHIFT;
++
++    return cfg;
++}
++
++/*
++ * owt_upload() - Upload the Open Wavetable Waveform via Input FF
++ *
++ * @data: Pointer to data to be written
++ * @num_bytes: Size of data in bytes
++ * @gpi: Value to tie to GPI
++ * @fd: File descriptor corresponding to the open Input FF Device
++ * @effect: Pointer to effect struct being uploaded
++ *
++ * Returns effect ID upon success.
++ * Return negative errno on failure.
++ *
++ */
++int owt_upload(uint8_t* data, uint32_t num_bytes, int gpi, int fd, bool edit,
++               struct ff_effect* effect) {
++    int ret = 0;
++
++    if (!edit) {
++        effect->id = -1; /* New Effect */
++        effect->type = FF_PERIODIC;
++        effect->u.periodic.waveform = FF_CUSTOM;
++        effect->replay.length = 0; /* Reserved value for OWT */
++    }
++
++    if (gpi)
++        effect->trigger.button = gpi_config((gpi >= 0), abs(gpi));
++    else
++        effect->trigger.button = 0;
++
++    effect->direction = 0;
++    effect->u.periodic.custom_len = num_bytes / 2; /* # of 16-bit elements */
++    effect->u.periodic.custom_data =
++            (int16_t*)malloc(sizeof(int16_t) * effect->u.periodic.custom_len);
++    if (effect->u.periodic.custom_data == NULL) {
++        printf("Failed to allocate memory for custom data\n");
++        return -ENOMEM;
++    }
++
++    memcpy(effect->u.periodic.custom_data, data, num_bytes);
++
++    fflush(stdout);
++    if (ioctl(fd, EVIOCSFF, effect) == -1) {
++        printf("Failed to upload waveform\n");
++        ret = -ENXIO;
++        goto err_free;
++    }
++
++    printf("Successfully uploaded OWT effect with ID = %d\n", effect->id);
++    return effect->id;
++err_free:
++    free(effect->u.periodic.custom_data);
++
++    return ret;
++}
++
++/*
++ * owt_trigger() - Start or stop playback of Open Wavetable effect
++ *
++ * @effect_id: Uploaded effect representing OWT waveform
++ * @fd: File descriptor corresponding to the open Input FF Device
++ * @play: Boolean determining if playing or stopping effect
++ *
++ * Returns 0 upon success.
++ * Return negative errno on failure.
++ *
++ */
++int owt_trigger(int effect_id, int fd, bool play) {
++    struct input_event event;
++
++    memset(&event, 0, sizeof(event));
++    event.type = EV_FF;
++    event.value = play ? 1 : 0;
++    event.code = effect_id;
++
++    fflush(stdout);
++    if ((write(fd, (const void*)&event, sizeof(event))) == -1) {
++        printf("Could not %s effect\n", play ? "play" : "stop");
++        return -ENXIO;
++    }
++
++    return 0;
++}
++
++/*******************************/
++/* Waveform Type 10: Composite */
++/*******************************/
++
++/*
++ * wt_type10_comp_to_buffer() - Format data to be written directly to wavetable
++ *
++ * @wave: Pointer to the composite struct
++ * @size: Size of @buf in bytes
++ * @buf: Data buffer to be written to
++ *
++ * Use dspmem_chunk() functions to format data from sections into structure
++ * expected by the device. This buffer represents the data that will be written
++ * directly to the RAM wavetable.
++ *
++ * Returns the total number of bytes written to the buffer. Note that this is
++ * different than the buffer size.
++ *
++ */
++
++static int wt_type10_comp_to_buffer(struct wt_type10_comp* comp, int size, void* buf) {
++    struct dspmem_chunk ch = dspmem_chunk_create(buf, size);
++    int i;
++
++    dspmem_chunk_write(&ch, 8, 0); /* Padding */
++    dspmem_chunk_write(&ch, 8, comp->nsections);
++    dspmem_chunk_write(&ch, 8, comp->repeat);
++
++    for (i = 0; i < comp->nsections; i++) {
++        dspmem_chunk_write(&ch, 8, comp->sections[i].wvfrm.amplitude);
++        dspmem_chunk_write(&ch, 8, comp->sections[i].wvfrm.index);
++        dspmem_chunk_write(&ch, 8, comp->sections[i].repeat);
++        dspmem_chunk_write(&ch, 8, comp->sections[i].flags);
++        dspmem_chunk_write(&ch, 16, comp->sections[i].delay);
++
++        if (comp->sections[i].flags & WT_TYPE10_COMP_DURATION_FLAG) {
++            dspmem_chunk_write(&ch, 8, 0); /* Padding */
++            dspmem_chunk_write(&ch, 16, comp->sections[i].wvfrm.duration);
++        }
++    }
++
++    return dspmem_chunk_bytes(&ch);
++}
++
++/*
++ * wt_type10_comp_specifier_get() - Retrieve symbol specifier from given string
++ *
++ * @str: The string to be analyzed, a segment of the larger composite string
++ *
++ * Retrieve the specifier enum value that corresponds to the given string.
++ * This is used to determine which action should be taken when parsing.
++ *
++ * Returns the enum value of the associated string; COMP_SPEC_INVALID is
++ * returned if the string does not match any expected case.
++ *
++ */
++static enum wt_type10_comp_specifier wt_type10_comp_specifier_get(char* str) {
++    if (!strcmp(str, "~"))
++        return COMP_SPEC_OUTER_LOOP;
++    else if (!strcmp(str, "!!"))
++        return COMP_SPEC_INNER_LOOP_START;
++    else if (strstr(str, "!!"))
++        return COMP_SPEC_INNER_LOOP_STOP;
++    else if (strnchr(str, WT_TYPE10_COMP_SEG_LEN_MAX, '!'))
++        return COMP_SPEC_OUTER_LOOP_REPETITION;
++    else if (strnchr(str, WT_TYPE10_COMP_SEG_LEN_MAX, '.'))
++        return COMP_SPEC_WVFRM;
++    else
++        return COMP_SPEC_DELAY;
++
++    return COMP_SPEC_INVALID;
++}
++
++/*
++ * wt_type10_comp_waveform_get() - Retrieve waveform information from string
++ *
++ * @str: String containing waveform information
++ * @wave: Pointer to the waveform structure to be populated
++ *
++ * Gets index, amplitude, and duration (if applicable) for
++ * COMP_SEGMENT_TYPE_WVFRM segments.
++ *
++ * A value of 0 will be returned on success; a negative errno will be returned
++ * in error cases.
++ *
++ */
++static int wt_type10_comp_waveform_get(char* str, struct wt_type10_comp_section* section) {
++    struct wt_type10_comp_wvfrm* wave = &section->wvfrm;
++    unsigned int duration_tmp = 0;
++    int i = 0, j = 0;
++    unsigned int index_tmp, amp_tmp;
++    char bank[4];
++    int ret;
++
++    if (strlen(str) < 3) return -EINVAL;
++
++    if (isalpha(str[i++]) && isalpha(str[i++]) && isalpha(str[i++])) {
++        /* Bank detected */
++        while (j + i < strlen(str) && isalpha(str[j + i])) j++;
++        ret = sscanf(str + j, "%3s%u.%u.%u", bank, &index_tmp, &amp_tmp, &duration_tmp);
++        if (ret < 3) {
++            printf("Failed to parse waveform\n");
++            return -EINVAL;
++        }
++    } else {
++        /* No bank specified */
++        ret = sscanf(str + i - 1, "%u.%u.%u", &index_tmp, &amp_tmp, &duration_tmp);
++        if (ret < 2) {
++            printf("Failed to parse waveform\n");
++            return -EINVAL;
++        }
++    }
++
++    if (strncmp(bank, "RAM", 3) && strncmp(bank, "ROM", 3) && strncmp(bank, "OWT", 3)) {
++        /* Default to RAM effect */
++        strcpy(bank, "RAM");
++    }
++
++    if (amp_tmp == 0 || amp_tmp > 100) {
++        printf("Invalid waveform amplitude: %u\n", amp_tmp);
++        return -EINVAL;
++    }
++
++    if (duration_tmp != 0 && duration_tmp != WT_INDEF_TIME_VAL) {
++        if (duration_tmp > WT_MAX_TIME_VAL) {
++            printf("Duration too long: %u ms\n", duration_tmp);
++            return -EINVAL;
++        }
++        duration_tmp *= 4;
++    }
++
++    wave->index = (uint8_t)(0xFF & index_tmp);
++    wave->amplitude = (uint8_t)(0xFF & amp_tmp);
++    wave->duration = (uint16_t)(0xFFFF & duration_tmp);
++    if (!strncmp(bank, "ROM", 3))
++        section->flags |= 0x40;
++    else if (!strncmp(bank, "OWT", 3))
++        section->flags |= 0x20;
++
++    return 0;
++}
++
++/*
++ * wt_type10_comp_decode() - Define segments according to given specifier
++ *
++ * @comp: Pointer to the composite waveform type struct
++ * @specifier: Symbol to decode
++ * @str: Value associated with the given specifier. i.e. Number of repeats
++ * for COMP_SPEC_INNER_LOOP_STOP
++ *
++ * Populates the segment struct array which will be used to format binary
++ * information. This is based on the current symbol as well as its relation
++ * to the rest of the sequence.
++ *
++ * A value of 0 will be returned on success; a negative errno will be returned
++ * in error cases.
++ *
++ */
++static int wt_type10_comp_decode(struct wt_type10_comp* comp,
++                                 enum wt_type10_comp_specifier specifier, char* str) {
++    struct wt_type10_comp_section* section;
++    unsigned long l_val;
++    int ret;
++
++    section = &comp->sections[comp->nsections];
++
++    switch (specifier) {
++        case COMP_SPEC_OUTER_LOOP:
++            if (comp->repeat) {
++                printf("Duplicate outer loop specifier\n");
++                return -EINVAL;
++            }
++
++            comp->repeat = WT_REPEAT_LOOP_MARKER;
++            break;
++        case COMP_SPEC_OUTER_LOOP_REPETITION:
++            if (comp->repeat) {
++                printf("Duplicate outer loop specifier\n");
++                return -EINVAL;
++            }
++
++            l_val = strtoul(strsep(&str, "!"), NULL, 10);
++            if (!l_val) {
++                printf("Failed to get outer loop specifier\n");
++                return -EINVAL;
++            }
++
++            comp->repeat = (uint8_t)(0xFF & l_val);
++            break;
++        case COMP_SPEC_INNER_LOOP_START:
++            if (comp->inner_loop) {
++                printf("Nested inner loop specifier not allowed\n");
++                return -EINVAL;
++            }
++
++            if (section->wvfrm.amplitude || section->delay) {
++                section++;
++                comp->nsections++;
++            }
++
++            section->repeat = WT_REPEAT_LOOP_MARKER;
++
++            comp->inner_loop = true;
++            break;
++        case COMP_SPEC_INNER_LOOP_STOP:
++            if (!comp->inner_loop) {
++                printf("Error: Inner loop stop with no start\n");
++                return -EINVAL;
++            }
++            comp->inner_loop = false;
++
++            l_val = strtoul(strsep(&str, "!"), NULL, 10);
++            if (!l_val) {
++                printf("Failed to get inner loop repeat value\n");
++                return -EINVAL;
++            }
++
++            section->repeat = (uint8_t)(0xFF & l_val);
++
++            section++;
++            comp->nsections++;
++            break;
++        case COMP_SPEC_WVFRM:
++            if (section->wvfrm.amplitude || section->delay) {
++                section++;
++                comp->nsections++;
++            }
++
++            ret = wt_type10_comp_waveform_get(str, section);
++            if (ret) return ret;
++
++            if (section->wvfrm.duration != 0) section->flags |= WT_TYPE10_COMP_DURATION_FLAG;
++            break;
++        case COMP_SPEC_DELAY:
++            if (section->delay) {
++                section++;
++                comp->nsections++;
++            }
++
++            l_val = strtoul(str, NULL, 10);
++            if (!l_val) {
++                printf("Failed to get inner loop repeat value\n");
++                return -EINVAL;
++            }
++
++            if (l_val > WT_MAX_DELAY) {
++                printf("Delay %lu too long\n", l_val);
++                return -EINVAL;
++            }
++            section->delay = (uint16_t)(0xFFFF & l_val);
++            break;
++        default:
++            printf("Invalid specifier\n");
++            return -EINVAL;
++    }
++
++    return 0;
++}
++
++/*
++ * wt_type10_comp_str_to_bin() - Converts Composite string to binary data
++ *
++ * @full_str: Entirety of the type 10 (Composite) OWT string
++ * @data: Data buffer to be written to
++ *
++ * Converts the string to binary data that can be written directly to the
++ * device for Composite Waveforms.
++ *
++ * Returns total number of bytes in @data upon success.
++ * Returns negative errno in error case.
++ *
++ */
++static int wt_type10_comp_str_to_bin(char* full_str, uint8_t* data) {
++    enum wt_type10_comp_specifier specifier;
++    char delim[] = ", \n";
++    struct wt_type10_comp comp = {0};
++    char* str;
++    int ret;
++
++    str = strtok(full_str, delim);
++    while (str != NULL) {
++        specifier = wt_type10_comp_specifier_get(str);
++        ret = wt_type10_comp_decode(&comp, specifier, str);
++        if (ret) return ret;
++
++        str = strtok(NULL, delim);
++    }
++
++    if (comp.inner_loop) {
++        printf("Inner loop never terminated\n");
++        return -EINVAL;
++    }
++
++    if (comp.sections[comp.nsections].wvfrm.amplitude || comp.sections[comp.nsections].delay)
++        comp.nsections++;
++
++    return wt_type10_comp_to_buffer(&comp, WT_TYPE12_PWLE_SINGLE_PACKED_MAX, data);
++}
++
++/**************************/
++/* Waveform Type 12: PWLE */
++/**************************/
++
++/*
++ * wt_type12_pwle_specifier_get() - Retrieve parameter type from string
++ *
++ * @str: String to be analyzed
++ *
++ * Returns the type of parameter being described in the provided string.
++ *
++ * Returns enum value for specifier.
++ * Returns PWLE_SPEC_INVALID if no specifier is found in @str
++ *
++ */
++static enum wt_type12_pwle_specifier wt_type12_pwle_specifier_get(char* str) {
++    if (str[0] == 'S')
++        return PWLE_SPEC_SAVE;
++    else if (!strncmp(str, "WF", 2))
++        return PWLE_SPEC_FEATURE;
++    else if (!strncmp(str, "RP", 2))
++        return PWLE_SPEC_REPEAT;
++    else if (!strncmp(str, "WT", 2))
++        return PWLE_SPEC_WAIT;
++    else if (str[0] == 'T')
++        return PWLE_SPEC_TIME;
++    else if (str[0] == 'L')
++        return PWLE_SPEC_LEVEL;
++    else if (str[0] == 'F')
++        return PWLE_SPEC_FREQ;
++    else if (str[0] == 'C')
++        return PWLE_SPEC_CHIRP;
++    else if (str[0] == 'B')
++        return PWLE_SPEC_BRAKE;
++    else if (!strncmp(str, "AR", 2))
++        return PWLE_SPEC_AR;
++    else if (str[0] == 'V')
++        return PWLE_SPEC_VBT;
++    else if (str[0] == 'M')
++        return PWLE_SPEC_SVC_MODE;
++    else if (str[0] == 'K')
++        return PWLE_SPEC_SVC_BRAKING_TIME;
++    else if (!strncmp(str, "EM", 2))
++        return PWLE_SPEC_EP_LENGTH;
++    else if (!strncmp(str, "ET", 2))
++        return PWLE_SPEC_EP_PAYLOAD;
++    else if (!strncmp(str, "EC", 2))
++        return PWLE_SPEC_EP_THRESH;
++    else if (str[0] == 'R')
++        return PWLE_SPEC_RELFREQ;
++    else if (!strncmp(str, "PO", 2))
++        return PWLE_SPEC_PHASE_OFFSET;
++    else
++        return PWLE_SPEC_INVALID;
++}
++
++/*
++ * wt_type12_pwle_save_entry() - Get value for save (1 or 0)
++ *
++ * @token: Portion of string being analyzed
++ *
++ * Verifies if the save value is valid. This value is unused but required
++ * to ensure that the string is formatted properly.
++ *
++ * Returns 0 upon success.
++ * Returns negative errno in error case.
++ *
++ */
++static int wt_type12_pwle_save_entry(char* token) {
++    int val = atoi(token);
++
++    if (val == 1 || val == 0) return 0;
++
++    printf("Save value must be 0 or 1\n");
++
++    return -EINVAL;
++}
++
++/*
++ * wt_type12_pwle_feature_entry() - Get feature specification from string
++ *
++ * @pwle: Pointer to struct with PWLE information
++ * @token: Portion of string being analyzed
++ *
++ * Get the feature information from the string.
++ *
++ * Returns 0 upon success.
++ * Returns negative errno in error case.
++ *
++ */
++static int wt_type12_pwle_feature_entry(struct wt_type12_pwle* pwle, char* token) {
++    int val = atoi(token);
++
++    if (val > WT_TYPE12_PWLE_MAX_WVFRM_FEAT || val < 0) {
++        printf("Valid waveform features are: 0-255\n");
++        return -EINVAL;
++    }
++
++    pwle->feature = val << WT_TYPE12_PWLE_WVFRM_FT_SHFT;
++
++    return 0;
++}
++
++/*
++ * wt_type12_pwle_repeat_entry() - Get repeat value from string
++ *
++ * @pwle: Pointer to struct with PWLE information
++ * @token: Portion of string being analyzed
++ *
++ * Get the global repeat value from the PWLE string.
++ *
++ * Returns 0 upon success.
++ * Returns negative errno in error case.
++ *
++ */
++static int wt_type12_pwle_repeat_entry(struct wt_type12_pwle* pwle, char* token) {
++    int val = atoi(token);
++
++    if (val < 0 || val > WT_TYPE12_PWLE_MAX_RP_VAL) {
++        printf("Valid repeat: 0 to 255\n");
++        return -EINVAL;
++    }
++
++    pwle->repeat = val;
++
++    return 0;
++}
++
++/*
++ * wt_type12_pwle_svc_mode_entry() - Get SVC mode from string
++ *
++ * @pwle: Pointer to struct with PWLE information
++ * @token: Portion of string being analyzed
++ *
++ * Get the SVC mode from the PWLE string.
++ *
++ * Returns 0 upon success.
++ * Returns negative errno in error case.
++ *
++ */
++static int wt_type12_pwle_svc_mode_entry(struct wt_type12_pwle* pwle, char* token) {
++    int val = atoi(token);
++
++    if (val < -1 || val > 3) {
++        printf("Valid SVC modes are 0 to 3, or -1 indicating none\n");
++        return -EINVAL;
++    } else if (val != -1) {
++        pwle->svc_metadata.id = WT_SVC_METADATA_ID;
++        pwle->svc_metadata.length = 1;
++        pwle->svc_metadata.mode = val;
++    }
++
++    return 0;
++}
++
++/*
++ * wt_type12_pwle_svc_braking_time_entry() - Get SVC braking time from string
++ *
++ * @pwle: Pointer to struct with PWLE information
++ * @token: Portion of string being analyzed
++ *
++ * Get the SVC braking time from the PWLE string.
++ *
++ * Returns 0 upon success.
++ * Returns negative errno in error case.
++ *
++ */
++static int wt_type12_pwle_svc_braking_time_entry(struct wt_type12_pwle* pwle, char* token) {
++    int val = atoi(token);
++
++    if (val < 0 || val > WT_TYPE12_PWLE_MAX_BRAKING_TIME) {
++        printf("Valid braking time: 0 to 1000 (ms)\n");
++        return -EINVAL;
++    }
++
++    pwle->svc_metadata.braking_time = val * 8;
++
++    return 0;
++}
++
++/*
++ * wt_type12_pwle_ep_length_entry() - Get threshold mode from string
++ *
++ * @pwle: Pointer to struct with PWLE information
++ * @token: Portion of string being analyzed
++ *
++ * Returns 0 upon success.
++ * Returns negative errno in error case.
++ *
++ */
++static int wt_type12_pwle_ep_length_entry(struct wt_type12_pwle* pwle, char* token) {
++    int val = atoi(token);
++
++    if (val > 1 || val < -1) {
++        printf("Valid EP threshold mode: -1, 0, or 1 (is %d)\n", val);
++        return -EINVAL;
++    }
++
++    if (val != -1) {
++        pwle->ep_metadata.length = val;
++        pwle->ep_metadata.id = 2;
++    }
++
++    return 0;
++}
++
++/*
++ * wt_type12_pwle_ep_payload_entry() - Get excursion limit payload from string
++ *
++ * @pwle: Pointer to struct with PWLE information
++ * @token: Portion of string being analyzed
++ *
++ * Returns 0 upon success.
++ * Returns negative errno in error case.
++ *
++ */
++static int wt_type12_pwle_ep_payload_entry(struct wt_type12_pwle* pwle, char* token) {
++    int val = atoi(token);
++
++    if (val < 0 || val > 7) {
++        printf("Valid EP payload: 0 - 7\n");
++        return -EINVAL;
++    }
++
++    pwle->ep_metadata.payload = val;
++
++    return 0;
++}
++
++/*
++ * wt_type12_pwle_ep_threshold_entry() - Get excursion limit payload from string
++ *
++ * @pwle: Pointer to struct with PWLE information
++ * @token: Portion of string being analyzed
++ *
++ * Returns 0 upon success.
++ * Returns negative errno in error case.
++ *
++ */
++static int wt_type12_pwle_ep_threshold_entry(struct wt_type12_pwle* pwle, char* token) {
++    int val = atoi(token);
++
++    if (val < 0) {
++        printf("Valid EP custom threshold: >= 0\n");
++        return -EINVAL;
++    }
++
++    pwle->ep_metadata.custom_threshold = val;
++
++    return 0;
++}
++
++/*
++ * wt_type12_pwle_wait_time_entry() - Get wait time value from string
++ *
++ * @pwle: Pointer to struct with PWLE information
++ * @token: Portion of string being analyzed
++ *
++ * Converts the wait time floating point value provided to an integer
++ * that can be interpreted by the device driver.
++ *
++ * Returns 0 upon success.
++ * Returns negative errno in error case.
++ *
++ */
++static int wt_type12_pwle_wait_time_entry(struct wt_type12_pwle* pwle, char* token) {
++    int ret, val;
++
++    /* Valid values from spec.: 0 ms - 1023.75 ms */
++    ret = parse_float(token, &val, 4, 0.0f, 1023.75f);
++    if (ret) {
++        printf("Failed to parse wait time: %d\n", ret);
++        return ret;
++    }
++
++    pwle->wait = val;
++    pwle->wlength += pwle->wait;
++
++    return 0;
++}
++
++/*
++ * wt_type12_pwle_time_entry() - Get time value from string
++ *
++ * @pwle: Pointer to struct with PWLE information
++ * @token: Portion of string being analyzed
++ * @section: Current section of PWLE being populated
++ * @indef: Boolean to set to true if indefinite value (65535) given
++ *
++ * Converts the time floating point value provided to an integer
++ * that can be interpreted by the device driver.
++ *
++ * Returns 0 upon success.
++ * Returns negative errno in error case.
++ *
++ */
++static int wt_type12_pwle_time_entry(struct wt_type12_pwle* pwle, char* token,
++                                     struct wt_type12_pwle_section* section, bool* indef) {
++    int ret, val;
++
++    /* Valid values from spec.: 0 ms - 16383.75 ms = infinite */
++    ret = parse_float(token, &val, 4, 0.0f, 16383.75f);
++    if (ret) {
++        printf("Failed to parse time: %d\n", ret);
++        return ret;
++    }
++
++    section->time = val;
++
++    if (val == WT_TYPE12_PWLE_INDEF_TIME_VAL)
++        *indef = true;
++    else
++        pwle->wlength += section->time;
++
++    return 0;
++}
++
++/*
++ * wt_type12_pwle_level_entry() - Get level value from string
++ *
++ * @pwle: Pointer to struct with PWLE information
++ * @token: Portion of string being analyzed
++ * @section: Current section of PWLE being populated
++ *
++ * Converts the level floating point value provided to an integer
++ * that can be interpreted by the device driver.
++ *
++ * Returns 0 upon success.
++ * Returns negative errno in error case.
++ *
++ */
++static int wt_type12_pwle_level_entry(struct wt_type12_pwle* pwle, char* token,
++                                      struct wt_type12_pwle_section* section) {
++    int ret, val;
++
++    /* Valid values from spec.: -1 - 0.9995118 */
++    ret = parse_float(token, &val, 2048, -1.0f, 0.9995118f);
++    if (ret) {
++        printf("Failed to parse level: %d\n", ret);
++        return ret;
++    }
++
++    section->level = val;
++
++    return 0;
++}
++
++/*
++ * wt_type12_pwle_freq_entry() - Get frequency value from string
++ *
++ * @pwle: Pointer to struct with PWLE information
++ * @token: Portion of string being analyzed
++ * @section: Current section of PWLE being populated
++ *
++ * Converts the frequency floating point value provided to an integer
++ * that can be interpreted by the device driver.
++ *
++ * Returns 0 upon success.
++ * Returns negative errno in error case.
++ *
++ */
++static int wt_type12_pwle_freq_entry(struct wt_type12_pwle* pwle, char* token, char* freq_val,
++                                     char* phase_offset, struct wt_type12_pwle_section* section) {
++    int ret, val, rel_val = atoi(token), offset = atoi(phase_offset);
++
++    if (offset != 0 && offset != 1) {
++        printf("Valid phase offset setting: 0 or 1\n");
++        return -EINVAL;
++    }
++
++    if (rel_val != 0 && rel_val != 1) {
++        printf("Valid relative frequency setting: 0 or 1\n");
++        return -EINVAL;
++    }
++
++    if (offset == 1 && (pwle->feature & WT_TYPE12_PWLE_LF0T_FLAG) == 0) {
++        printf("Live F0 tracking must be enabled in the feature bitmap to use phase offset\n");
++        return -EINVAL;
++    }
++
++    if (!rel_val) {
++        if (offset) {
++            printf("F0-relative must be enabled in this section to use phase offset\n");
++            return -EINVAL;
++        }
++
++        section->flags |= WT_TYPE12_PWLE_EXT_FREQ_BIT;
++
++        /* Frequency is 0 (Resonant Frequency), or 0.25 Hz - 1023.75 Hz */
++        ret = parse_float(freq_val, &val, 4, 0.25f, 1023.75f);
++        if (ret) {
++            if (atoi(freq_val) == 0)
++                val = 0;
++            else {
++                printf("Failed to parse frequency: %d\nValid values are 0, or 0.25 - 1023.75\n",
++                       ret);
++                return ret;
++            }
++        }
++    } else {
++        section->flags |= WT_TYPE12_PWLE_REL_FREQ_BIT;
++
++        if (offset == 1) {
++            section->flags |= WT_TYPE12_PWLE_PHASE_OFFSET_BIT;
++
++            /* Phase offset is -1.0 - 1.0 */
++            ret = parse_float(freq_val, &val, 2047, -1.0f, 1.0f);
++            if (ret) {
++                printf("Failed to parse frequency: %d\nValid values are -1 - 1\n", ret);
++                return ret;
++            }
++        } else {
++            /* Frequency is -512.00 Hz - 511.75 Hz */
++            ret = parse_float(freq_val, &val, 4, -512.0f, 511.75f);
++            if (ret) {
++                printf("Failed to parse relative frequency: %d\nValid values are -512.0 - 511.75\n",
++                       ret);
++                return ret;
++            }
++        }
++    }
++
++    section->frequency = val;
++
++    return 0;
++}
++
++/*
++ * wt_type12_pwle_vb_target_entry() - Get value of Back EMF target voltage
++ *
++ * @pwle: Pointer to struct with PWLE information
++ * @token: Portion of string being analyzed
++ * @section: Current section of PWLE being populated
++ *
++ * Converts the Back EMF voltage floating point value provided to an integer
++ * that can be interpreted by the device driver.
++ *
++ * Returns 0 upon success.
++ * Returns negative errno in error case.
++ *
++ */
++static int wt_type12_pwle_vb_target_entry(struct wt_type12_pwle* pwle, char* token,
++                                          struct wt_type12_pwle_section* section) {
++    int ret, val;
++
++    /*
++     * Don't pass a scale value, since scaling is done locally.
++     * Valid values from spec.: 0 - 1.
++     */
++    ret = parse_float(token, &val, 0x7FFFFF, 0.0f, 1.0f);
++    if (ret) {
++        printf("Failed to parse VB target: %d\n", ret);
++        return ret;
++    }
++
++    section->vbtarget = val;
++
++    return 0;
++}
++
++/*
++ * wt_type12_pwle_write() - Populate data buffer with PWLE information
++ *
++ * @pwle: Pointer to pwle struct being used
++ * @buf: Data buffer to be populated with PWLE info
++ * @size: Maximum size in bytes of data to be written
++ *
++ * Write PWLE information to data buffer
++ *
++ * Returns the number of bytes written to the memory chunk
++ *
++ */
++static int wt_type12_pwle_write(struct wt_type12_pwle* pwle, void* buf, int size) {
++    struct dspmem_chunk ch = dspmem_chunk_create(buf, size);
++    uint32_t header_words = WT_TYPE12_HEADER_WORDS;
++    int i;
++
++    /* Header */
++    dspmem_chunk_write(&ch, 16, pwle->feature);
++    dspmem_chunk_write(&ch, 8, WT_TYPE12_PWLE);
++
++    if (pwle->feature & WT_TYPE12_PWLE_METADATA_FLAG) {
++        if (pwle->svc_metadata.id == WT_SVC_METADATA_ID)
++            header_words += (1 + pwle->svc_metadata.length);
++        if (pwle->ep_metadata.id == WT_EP_METADATA_ID)
++            header_words += (1 + pwle->ep_metadata.length);
++    }
++
++    dspmem_chunk_write(&ch, 24, header_words);
++    dspmem_chunk_write(&ch, 24, (pwle->nsections * 2) + pwle->nampsections + 3);
++
++    /* Metadata */
++    if (pwle->feature & WT_TYPE12_PWLE_METADATA_FLAG) {
++        if (pwle->svc_metadata.id == WT_SVC_METADATA_ID) {
++            dspmem_chunk_write(&ch, 8, pwle->svc_metadata.id);
++            dspmem_chunk_write(&ch, 8, pwle->svc_metadata.length);
++            dspmem_chunk_write(&ch, 8, pwle->svc_metadata.mode);
++            dspmem_chunk_write(&ch, 24, pwle->svc_metadata.braking_time);
++        }
++
++        if (pwle->ep_metadata.id == WT_EP_METADATA_ID) {
++            dspmem_chunk_write(&ch, 8, pwle->ep_metadata.id);
++            dspmem_chunk_write(&ch, 8, pwle->ep_metadata.length);
++            dspmem_chunk_write(&ch, 8, pwle->ep_metadata.payload);
++
++            if (pwle->ep_metadata.length == 1)
++                dspmem_chunk_write(&ch, 24, pwle->ep_metadata.custom_threshold);
++        }
++    }
++
++    /* Terminator */
++    dspmem_chunk_write(&ch, 24, WT_TYPE12_TERMINATOR);
++
++    /* Section info */
++    dspmem_chunk_write(&ch, 24, pwle->wlength);
++    dspmem_chunk_write(&ch, 8, pwle->repeat);
++    dspmem_chunk_write(&ch, 12, pwle->wait);
++    dspmem_chunk_write(&ch, 8, pwle->nsections);
++
++    /* Data */
++    for (i = 0; i < pwle->nsections; i++) {
++        dspmem_chunk_write(&ch, 16, pwle->sections[i].time);
++        dspmem_chunk_write(&ch, 12, pwle->sections[i].level);
++        dspmem_chunk_write(&ch, 12, pwle->sections[i].frequency);
++        dspmem_chunk_write(&ch, 8, pwle->sections[i].flags);
++
++        if (pwle->sections[i].flags & WT_TYPE12_PWLE_AMP_REG_BIT)
++            dspmem_chunk_write(&ch, 24, pwle->sections[i].vbtarget);
++    }
++
++    dspmem_chunk_flush(&ch);
++
++    return dspmem_chunk_bytes(&ch);
++}
++
++/*
++ * wt_type12_pwle_str_to_bin() - Parse PWLE string to get binary data
++ *
++ * @full_str: Entire OWT string
++ * @data: Data buffer to be populated
++ *
++ * Converts PWLE string to binary format to be written directly to the
++ * device.
++ *
++ * Returns the number of bytes written to the data buffer upon success.
++ * Returns negative errno in error case.
++ *
++ */
++static int wt_type12_pwle_str_to_bin(char* full_str, uint8_t* data) {
++    bool t = false, l = false, f = false, c = false, b = false, a = false, r = false;
++    bool v = false, p = false, indef = false;
++    unsigned int num_vals = 0, num_segs = 0;
++    char delim[] = ",\n";
++    int ret = 0, val;
++    struct wt_type12_pwle_section* section;
++    struct wt_type12_pwle pwle;
++    char *str, *freq_val, *phase_offset;
++
++    pwle.wlength = 0;
++    section = pwle.sections;
++    section->flags = 0;
++
++    str = strtok(full_str, delim);
++    while (str != NULL) {
++        if (num_vals >= WT_TYPE12_PWLE_TOTAL_VALS) return -E2BIG;
++
++        switch (wt_type12_pwle_specifier_get(strsep(&str, ":"))) {
++            case PWLE_SPEC_SAVE:
++                if (num_vals != 0) {
++                    printf("Malformed PWLE, missing Save\n");
++                    return -EINVAL;
++                }
++
++                ret = wt_type12_pwle_save_entry(str);
++                if (ret) return ret;
++                break;
++            case PWLE_SPEC_FEATURE:
++                if (num_vals != 1) {
++                    printf("Malformed PWLE, missing feature\n");
++                    return -EINVAL;
++                }
++
++                ret = wt_type12_pwle_feature_entry(&pwle, str);
++                if (ret) return ret;
++                break;
++            case PWLE_SPEC_REPEAT:
++                if (num_vals != 2) {
++                    printf("Malformed PWLE, missing repeat\n");
++                    return -EINVAL;
++                }
++
++                ret = wt_type12_pwle_repeat_entry(&pwle, str);
++                if (ret) return ret;
++                break;
++            case PWLE_SPEC_WAIT:
++                if (num_vals != 3) {
++                    printf("Malformed PWLE, incorrect WT slot\n");
++                    return -EINVAL;
++                }
++
++                ret = wt_type12_pwle_wait_time_entry(&pwle, str);
++                if (ret) return ret;
++                break;
++            case PWLE_SPEC_SVC_MODE:
++                if (num_vals != 4) {
++                    printf("Malformed PWLE, missing SVC mode\n");
++                    return -EINVAL;
++                }
++
++                ret = wt_type12_pwle_svc_mode_entry(&pwle, str);
++                if (ret) return ret;
++                break;
++            case PWLE_SPEC_SVC_BRAKING_TIME:
++                if (num_vals != 5) {
++                    printf("Malformed PWLE, missing SVC braking time\n");
++                    return -EINVAL;
++                }
++
++                ret = wt_type12_pwle_svc_braking_time_entry(&pwle, str);
++                if (ret) return ret;
++                break;
++            case PWLE_SPEC_EP_LENGTH:
++                if (num_vals != 6) {
++                    printf("Malformed PWLE, missing EP threshold mode\n");
++                    return -EINVAL;
++                }
++
++                ret = wt_type12_pwle_ep_length_entry(&pwle, str);
++                if (ret) return ret;
++                break;
++            case PWLE_SPEC_EP_PAYLOAD:
++                if (num_vals != 7) {
++                    printf("Malformed PWLE, missing EP payload\n");
++                    return -EINVAL;
++                }
++
++                ret = wt_type12_pwle_ep_payload_entry(&pwle, str);
++                if (ret) return ret;
++                break;
++            case PWLE_SPEC_EP_THRESH:
++                if (num_vals != 8) {
++                    printf("Malformed PWLE, missing EP custom threshold\n");
++                    return -EINVAL;
++                }
++
++                ret = wt_type12_pwle_ep_threshold_entry(&pwle, str);
++                if (ret) return ret;
++                break;
++            case PWLE_SPEC_TIME:
++                if (num_vals > PWLE_SPEC_NUM_VALS) {
++                    /* Verify complete previous segment */
++                    if (!t || !l || !f || !c || !b || !a || !v) {
++                        printf("PWLE Missing entry in seg %d\n", (num_segs - 1));
++                        return -EINVAL;
++                    }
++                    t = false;
++                    l = false;
++                    f = false;
++                    c = false;
++                    b = false;
++                    a = false;
++                    v = false;
++                }
++
++                ret = wt_type12_pwle_time_entry(&pwle, str, section, &indef);
++                if (ret) return ret;
++
++                t = true;
++                break;
++            case PWLE_SPEC_LEVEL:
++                ret = wt_type12_pwle_level_entry(&pwle, str, section);
++                if (ret) return ret;
++
++                l = true;
++                break;
++            case PWLE_SPEC_FREQ:
++                freq_val = str;
++                f = true;
++                break;
++            case PWLE_SPEC_CHIRP:
++                val = atoi(str);
++                if (val < 0 || val > 1) {
++                    printf("Valid chirp: 0 or 1\n");
++                    return -EINVAL;
++                }
++
++                if (val) section->flags |= WT_TYPE12_PWLE_CHIRP_BIT;
++
++                c = true;
++                break;
++            case PWLE_SPEC_BRAKE:
++                val = atoi(str);
++                if (val < 0 || val > 1) {
++                    printf("Valid Braking: 0 or 1\n");
++                    return -EINVAL;
++                }
++
++                if (val) section->flags |= WT_TYPE12_PWLE_BRAKE_BIT;
++
++                b = true;
++                break;
++            case PWLE_SPEC_AR:
++                val = atoi(str);
++                if (val < 0 || val > 1) {
++                    printf("Valid Amplitude Regulation: 0 or 1\n");
++                    return -EINVAL;
++                }
++
++                if (val) {
++                    section->flags |= WT_TYPE12_PWLE_AMP_REG_BIT;
++                    pwle.nampsections++;
++                }
++
++                a = true;
++                break;
++            case PWLE_SPEC_PHASE_OFFSET:
++                phase_offset = str;
++                p = true;
++                break;
++            case PWLE_SPEC_RELFREQ:
++                ret = wt_type12_pwle_freq_entry(&pwle, str, freq_val, phase_offset, section);
++                if (ret) return ret;
++
++                r = true;
++                break;
++            case PWLE_SPEC_VBT:
++                if (section->flags & WT_TYPE12_PWLE_AMP_REG_BIT) {
++                    ret = wt_type12_pwle_vb_target_entry(&pwle, str, section);
++                    if (ret) return ret;
++                }
++
++                v = true;
++                num_segs++;
++                section++;
++                section->flags = 0;
++                break;
++            default:
++                printf("Invald PWLE input, exiting\n");
++                return -EINVAL;
++        }
++
++        str = strtok(NULL, delim);
++        num_vals++;
++    }
++
++    /* Verify last segment was complete */
++    if (!t || !l || !f || !c || !b || !a || !v || !r || !p) {
++        printf("Malformed PWLE: Missing entry in seg %d\n", (num_segs - 1));
++        return -EINVAL;
++    }
++
++    pwle.nsections = num_segs;
++    pwle.str_len = strlen(full_str);
++
++    pwle.wlength *= (pwle.repeat + 1);
++    pwle.wlength -= pwle.wait;
++    pwle.wlength *= 2;
++
++    if (indef) pwle.wlength |= WT_INDEFINITE;
++
++    pwle.wlength |= WT_LEN_CALCD;
++
++    return wt_type12_pwle_write(&pwle, data, WT_TYPE12_PWLE_BYTES_MAX);
++}
++
++/*
++ * get_owt_data() - Determines the waveform type of the string to decode
++ *
++ * @full_str: Entire OWT string
++ * @data: Data buffer to be populated
++ *
++ * Determines if the OWT string provided is of Type 10 (Composite) or Type 12
++ * (PWLE) format and calls the corresponding function to convert the string
++ * appropriately.
++ *
++ * Returns the number of bytes written to the data buffer upon success.
++ * Returns negative errno in error case.
++ *
++ */
++int get_owt_data(char* full_str, uint8_t* data) {
++    int num_bytes;
++
++    printf("Full String = %s\n", full_str);
++    /* check if PWLE or Composite via first character */
++    if (full_str[0] == 'S')
++        num_bytes = wt_type12_pwle_str_to_bin(full_str, data);
++    else
++        num_bytes = wt_type10_comp_str_to_bin(full_str, data);
++
++    return num_bytes;
++}
++
++/*
++ * owt_version_show() - Displays OWT library version information
++ *
++ * Displays the OWT library version in [MAJOR].[MINOR].[PATCH] format
++ *
++ */
++void owt_version_show(void) {
++    printf("OWT library version: 1.2.4\n");
++    printf("Minimum compatible VIBEGEN version: 4.02.00\n");
++}
+diff --git a/aidl/vibrator/owt.h b/aidl/vibrator/owt.h
+new file mode 100644
+index 0000000..e328129
+--- /dev/null
++++ b/aidl/vibrator/owt.h
+@@ -0,0 +1,219 @@
++/*
++ * Copyright 2023 Cirrus Logic Inc.
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ * http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#include <linux/input.h>
++#include <stdbool.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <unistd.h>
++
++#define WT_STR_MAX_LEN 512
++#define WT_MAX_SECTIONS 256
++#define WT_MAX_DELAY 10000
++#define WT_INDEFINITE 0x00400000
++#define WT_LEN_CALCD 0x00800000
++#define WT_REPEAT_LOOP_MARKER 0xFF
++#define WT_INDEF_TIME_VAL 0xFFFF
++#define WT_MAX_TIME_VAL 16383 /* ms */
++#define WT_SVC_METADATA_ID 1
++#define WT_EP_METADATA_ID 2
++
++#define WT_TYPE10_COMP_METADATA_LEN 2
++#define WT_TYPE10_COMP_SEG_LEN_MAX 20
++#define WT_TYPE10_COMP_DURATION_FLAG 0x80
++
++#define WT_TYPE12_HEADER_WORDS 4
++#define WT_TYPE12_TERMINATOR 0xFFFFFF
++#define WT_TYPE12_PWLE_TOTAL_VALS 1787
++#define WT_TYPE12_PWLE_MAX_SEG_BYTES 9
++#define WT_TYPE12_PWLE_NON_SEG_BYTES 7
++#define WT_TYPE12_PWLE_BYTES_MAX 2302
++#define WT_TYPE12_PWLE_MAX_RP_VAL 255
++#define WT_TYPE12_PWLE_INDEF_TIME_VAL 65535
++#define WT_TYPE12_PWLE_MAX_WVFRM_FEAT 255
++#define WT_TYPE12_PWLE_WVFRM_FT_SHFT 8
++#define WT_TYPE12_PWLE_METADATA_FLAG (1 << 10)
++#define WT_TYPE12_PWLE_LF0T_FLAG (1 << 8)
++#define WT_TYPE12_PWLE_CHIRP_BIT (1 << 7)
++#define WT_TYPE12_PWLE_BRAKE_BIT (1 << 6)
++#define WT_TYPE12_PWLE_AMP_REG_BIT (1 << 5)
++#define WT_TYPE12_PWLE_EXT_FREQ_BIT (1 << 4)
++#define WT_TYPE12_PWLE_REL_FREQ_BIT (1 << 3)
++#define WT_TYPE12_PWLE_PHASE_OFFSET_BIT (1 << 2)
++#define WT_TYPE12_PWLE_SINGLE_PACKED_MAX 1152
++#define WT_TYPE12_PWLE_MAX_BRAKING_TIME 1000 /* ms */
++#define WT_TYPE12_PWLE 12
++
++#define WVFRM_INDEX_MASK 0x7F
++#define WVFRM_BUZZ_SHIFT 7
++#define WVFRM_GPI_MASK 0x7
++#define WVFRM_GPI_SHIFT 12
++#define WVFRM_EDGE_SHIFT 15
++
++enum wt_type12_pwle_specifier {
++    PWLE_SPEC_SAVE,
++    PWLE_SPEC_FEATURE,
++    PWLE_SPEC_REPEAT,
++    PWLE_SPEC_WAIT,
++    PWLE_SPEC_SVC_MODE,
++    PWLE_SPEC_SVC_BRAKING_TIME,
++    PWLE_SPEC_EP_LENGTH,
++    PWLE_SPEC_EP_PAYLOAD,
++    PWLE_SPEC_EP_THRESH,
++    PWLE_SPEC_NUM_VALS,
++    PWLE_SPEC_TIME,
++    PWLE_SPEC_LEVEL,
++    PWLE_SPEC_FREQ,
++    PWLE_SPEC_CHIRP,
++    PWLE_SPEC_BRAKE,
++    PWLE_SPEC_AR,
++    PWLE_SPEC_VBT,
++    PWLE_SPEC_RELFREQ,
++    PWLE_SPEC_PHASE_OFFSET,
++    PWLE_SPEC_INVALID,
++};
++
++enum wt_type10_comp_specifier {
++    COMP_SPEC_OUTER_LOOP,
++    COMP_SPEC_INNER_LOOP_START,
++    COMP_SPEC_INNER_LOOP_STOP,
++    COMP_SPEC_OUTER_LOOP_REPETITION,
++    COMP_SPEC_EP_DATA_START,
++    COMP_SPEC_WVFRM,
++    COMP_SPEC_DELAY,
++    COMP_SPEC_INVALID,
++};
++
++struct dspmem_chunk {
++    uint8_t* data;
++    uint8_t* max;
++    int bytes;
++
++    uint32_t cache;
++    int cachebits;
++};
++
++struct wt_type12_pwle_section {
++    uint16_t time;
++    uint16_t level;
++    uint16_t frequency;
++    uint8_t flags;
++    uint32_t vbtarget;
++};
++
++struct wt_type12_svc_metadata {
++    uint8_t id;
++    uint8_t length;
++    uint8_t mode;
++    uint32_t braking_time;
++};
++
++struct wt_ep_metadata {
++    unsigned int id;
++    unsigned int length;
++    unsigned int payload;
++    unsigned int custom_threshold;
++};
++
++struct wt_type12_pwle {
++    uint16_t feature;
++    unsigned int str_len;
++    uint32_t wlength;
++    uint8_t repeat;
++    uint16_t wait;
++    uint8_t nsections;
++    double nampsections;
++
++    struct wt_type12_svc_metadata svc_metadata;
++    struct wt_ep_metadata ep_metadata;
++    struct wt_type12_pwle_section sections[WT_MAX_SECTIONS];
++};
++
++struct wt_type10_comp_wvfrm {
++    uint8_t index;
++    uint8_t amplitude;
++    uint16_t duration;
++};
++
++struct wt_type10_comp_section {
++    uint8_t repeat;
++    uint8_t flags;
++    struct wt_type10_comp_wvfrm wvfrm;
++    uint16_t delay;
++};
++
++struct wt_type10_comp {
++    uint8_t nsections;
++    uint8_t repeat;
++    bool inner_loop;
++    int fd;
++
++    struct wt_type10_comp_section sections[WT_MAX_SECTIONS];
++    struct wt_ep_metadata ep_metadata;
++};
++
++/*
++ * dspmem_chunk_create() - Create dspmem_chunk struct for given buffer
++ *
++ * @data: Buffer to be associated with dspmem_chunk struct
++ * @size: Size of data buffer in bytes
++ *
++ * Returns dspmem_chunk struct whose data pointer is the same as the provided
++ * @data buffer with a max value at the expected size.
++ *
++ */
++static inline struct dspmem_chunk dspmem_chunk_create(uint8_t* data, int size) {
++    struct dspmem_chunk ch = {
++            .data = data,
++            .max = data + size,
++    };
++
++    return ch;
++}
++
++/*
++ * dspmem_chunk_end() - Check if dspmem_chunk struct is full
++ *
++ * @ch: Pointer to dspmem_chunk struct
++ *
++ * Returns true if @ch's data buffer is full.
++ * Returns false if @ch's data buffer is not full.
++ *
++ */
++static inline bool dspmem_chunk_end(struct dspmem_chunk* ch) {
++    return ch->data == ch->max;
++}
++
++/*
++ * dspmem_chunk_bytes() - Get number of bytes in dspmem_chunk struct data
++ *
++ * @ch: Pointer to dspmem_chunk struct
++ *
++ * Returns number of bytes in @ch's data field.
++ *
++ */
++static inline int dspmem_chunk_bytes(struct dspmem_chunk* ch) {
++    return ch->bytes;
++}
++
++uint16_t gpi_config(bool rising_edge, unsigned int gpi);
++int get_owt_data(char* full_str, uint8_t* data);
++int owt_upload(uint8_t* data, uint32_t num_bytes, int gpi, int fd, bool edit,
++               struct ff_effect* effect);
++int owt_trigger(int effect_id, int fd, bool play);
++void owt_version_show(void);
+diff --git a/aidl/vibrator/service.cpp b/aidl/vibrator/service.cpp
+new file mode 100644
+index 0000000..cff4daf
+--- /dev/null
++++ b/aidl/vibrator/service.cpp
+@@ -0,0 +1,26 @@
++/*
++ * Copyright (C) 2021 The LineageOS Project
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#include "Vibrator.h"
++
++#include <android-base/logging.h>
++#include <android/binder_manager.h>
++#include <android/binder_process.h>
++
++using ::aidl::android::hardware::vibrator::Vibrator;
++
++int main() {
++    ABinderProcess_setThreadPoolMaxThreadCount(0);
++    std::shared_ptr<Vibrator> vibrator = ndk::SharedRefBase::make<Vibrator>();
++
++    const std::string instance = std::string() + Vibrator::descriptor + "/default";
++    binder_status_t status =
++            AServiceManager_addService(vibrator->asBinder().get(), instance.c_str());
++    CHECK(status == STATUS_OK);
++
++    ABinderProcess_joinThreadPool();
++    return EXIT_FAILURE;  // should not reach
++}
+diff --git a/configs/manifest.xml b/configs/manifest.xml
+index 81ef0ff..7ca8e07 100644
+--- a/configs/manifest.xml
++++ b/configs/manifest.xml
+@@ -205,15 +205,10 @@
+     </interface>
+     <fqname>@1.0::IOffloadControl/default</fqname>
+   </hal>
+-  <hal format="hidl">
++  <hal format="aidl">
+     <name>android.hardware.vibrator</name>
+-    <transport>hwbinder</transport>
+-    <version>1.3</version>
+-    <interface>
+-      <name>IVibrator</name>
+-      <instance>default</instance>
+-    </interface>
+-    <fqname>@1.3::IVibrator/default</fqname>
++    <version>2</version>
++    <fqname>IVibrator/default</fqname>
+   </hal>
+   <hal format="hidl" override="true">
+     <name>com.qualcomm.qti.dpm.api</name>
+@@ -615,16 +610,6 @@
+     </interface>
+     <fqname>@2.0::ISehUcm/default</fqname>
+   </hal>
+-  <hal format="hidl">
+-    <name>vendor.samsung.hardware.vibrator</name>
+-    <transport>hwbinder</transport>
+-    <version>2.2</version>
+-    <interface>
+-      <name>ISehVibrator</name>
+-      <instance>default</instance>
+-    </interface>
+-    <fqname>@2.2::ISehVibrator/default</fqname>
+-  </hal>
+   <hal format="hidl">
+     <name>vendor.samsung.hardware.wifi.supplicant</name>
+     <transport>hwbinder</transport>
+@@ -635,4 +620,25 @@
+     </interface>
+     <fqname>@3.1::ISehSupplicant/default</fqname>
+   </hal>
++  <hal format="aidl">
++    <name>vendor.lineage.health</name>
++    <version>2</version>
++    <fqname>IChargingControl/default</fqname>
++  </hal>
++  <hal format="aidl">
++    <name>vendor.lineage.livedisplay</name>
++    <version>1</version>
++    <fqname>IDisplayColorCalibration/default</fqname>
++    <fqname>ISunlightEnhancement/default</fqname>
++  </hal>
++  <hal format="aidl">
++    <name>vendor.lineage.powershare</name>
++    <version>1</version>
++    <fqname>IPowerShare/default</fqname>
++  </hal>
++  <hal format="aidl">
++    <name>vendor.lineage.touch</name>
++    <version>1</version>
++    <fqname>IGloveMode/default</fqname>
++  </hal>
+ </manifest>
+diff --git a/device.mk b/device.mk
+index 7032bb2..a330f56 100644
+--- a/device.mk
++++ b/device.mk
+@@ -111,6 +111,14 @@ $(call inherit-product, device/samsung/beyond2qlte/compat/gapps/gapps.mk)
+ 
+ # Match the installed ih8sn-test2 component and its boot fallback hook.
+ PRODUCT_PACKAGES += ih8sn-test1
++
++# SM-G9750 hardware features (Charging Control + PowerShare + GloveMode + LiveDisplay SRE/RGB + Vibrator AIDL V2).
++PRODUCT_PACKAGES += \
++    vendor.lineage.health-service.beyond2qlte \
++    vendor.lineage.powershare-service.beyond2qlte \
++    vendor.lineage.touch-service.beyond2qlte \
++    vendor.lineage.livedisplay-service.beyond2qlte \
++    android.hardware.vibrator-service.samsung.beyond2qlte
+ PRODUCT_COPY_FILES += \
+     $(DEVICE_PATH)/compat/ih8sn-test1/ih8sn.conf:$(TARGET_COPY_OUT_SYSTEM)/etc/ih8sn.conf \
+     $(DEVICE_PATH)/compat/ih8sn-test1/ih8sn-test-build.txt:$(TARGET_COPY_OUT_SYSTEM)/etc/ih8sn-test-build.txt
+diff --git a/overlay-product/lineage-sdk/lineage/res/res/values/config.xml b/overlay-product/lineage-sdk/lineage/res/res/values/config.xml
+new file mode 100644
+index 0000000..8b88aa7
+--- /dev/null
++++ b/overlay-product/lineage-sdk/lineage/res/res/values/config.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <!-- Enable LineageOS Charging Control via batt_slate_mode -->
++    <bool name="config_chargingControlEnabled">true</bool>
++</resources>
+diff --git a/overlay-product/packages/apps/Aperture/app/src/main/res/values/config.xml b/overlay-product/packages/apps/Aperture/app/src/main/res/values/config.xml
+new file mode 100644
+index 0000000..e484e5c
+--- /dev/null
++++ b/overlay-product/packages/apps/Aperture/app/src/main/res/values/config.xml
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <!-- HXE1 exposes the rear ultrawide as camera 2; camera 3 is a second front camera. -->
++    <bool name="config_enableAuxCameras">true</bool>
++    <string-array name="config_ignoredAuxCameraIds">
++        <item>3</item>
++    </string-array>
++</resources>
+diff --git a/rootdir/vendor-opt/build.prop b/rootdir/vendor-opt/build.prop
+index 17431eb..d9189ee 100644
+--- a/rootdir/vendor-opt/build.prop
++++ b/rootdir/vendor-opt/build.prop
+@@ -171,14 +171,10 @@ vendor.display.enable_default_color_mode=1
+ vendor.display.enable_optimize_refresh=1
+ vendor.display.disable_ext_anim=1
+ vendor.display.disable_ui_3d_tonemap=1
+-debug.sf.early_phase_offset_ns=100000
+-debug.sf.early_app_phase_offset_ns=100000
+-debug.sf.early_gl_phase_offset_ns=100000
+-debug.sf.early_gl_app_phase_offset_ns=100000
+-debug.sf.high_fps_early_phase_offset_ns=100000
+-debug.sf.high_fps_early_gl_phase_offset_ns=100000
+-debug.sf.high_fps_late_app_phase_offset_ns=100000
+-debug.sf.high_fps_late_sf_phase_offset_ns=100000
++debug.sf.early_phase_offset_ns=1500000
++debug.sf.early_app_phase_offset_ns=1500000
++debug.sf.early_gl_phase_offset_ns=3000000
++debug.sf.early_gl_app_phase_offset_ns=1500000
+ vendor.display.idle_time=0
+ vendor.display.idle_time_inactive=0
+ vendor.display.disable_dynamic_fps=1
+diff --git a/rootdir/vendor-opt/etc/init/vendor.samsung.hardware.vibrator@2.2-service.rc b/rootdir/vendor-opt/etc/init/vendor.samsung.hardware.vibrator@2.2-service.rc
+new file mode 100644
+index 0000000..7071461
+--- /dev/null
++++ b/rootdir/vendor-opt/etc/init/vendor.samsung.hardware.vibrator@2.2-service.rc
+@@ -0,0 +1,63 @@
++on early-boot
++
++    chown system system /sys/class/timed_output/vibrator/intensity
++    chown system system /sys/class/timed_output/vibrator/force_touch_intensity
++    chown system system /sys/class/timed_output/vibrator/multi_freq
++    chown system system /sys/class/timed_output/vibrator/haptic_engine
++    chown system system /sys/class/timed_output/vibrator/cp_trigger_index
++    chown system system /sys/class/timed_output/vibrator/cp_trigger_queue
++    chown system system /sys/class/timed_output/vibrator/num_waves
++    chown system system /sys/class/timed_output/vibrator/motor_type
++    chown system system /sys/class/timed_output/vibrator/event_cmd
++    chown system system /sys/class/timed_output/vibrator/pattern_length
++    chown system system /sys/class/timed_output/vibrator/ext_control
++    chown system system /sys/class/timed_output/vibrator/vibe_state
++    chown system system /sys/class/timed_output/vibrator/intensities
++    chown system system /sys/class/timed_output/vibrator/haptic_intensities
++
++    chown system system /sys/class/leds/vibrator/intensity
++    chown system system /sys/class/leds/vibrator/force_touch_intensity
++    chown system system /sys/class/leds/vibrator/multi_freq
++    chown system system /sys/class/leds/vibrator/haptic_engine
++    chown system system /sys/class/leds/vibrator/cp_trigger_index
++    chown system system /sys/class/leds/vibrator/cp_trigger_queue
++    chown system system /sys/class/leds/vibrator/num_waves
++    chown system system /sys/class/leds/vibrator/motor_type
++    chown system system /sys/class/leds/vibrator/event_cmd
++    chown system system /sys/class/leds/vibrator/pattern_length
++    chown system system /sys/class/leds/vibrator/ext_control
++    chown system system /sys/class/leds/vibrator/vibe_state
++    chown system system /sys/class/leds/vibrator/intensities
++    chown system system /sys/class/leds/vibrator/haptic_intensities
++
++    chmod 660 /sys/class/timed_output/vibrator/intensity
++    chmod 660 /sys/class/timed_output/vibrator/force_touch_intensity
++    chmod 660 /sys/class/timed_output/vibrator/multi_freq
++    chmod 660 /sys/class/timed_output/vibrator/haptic_engine
++    chmod 660 /sys/class/timed_output/vibrator/cp_trigger_index
++    chmod 660 /sys/class/timed_output/vibrator/cp_trigger_queue
++    chmod 660 /sys/class/timed_output/vibrator/num_waves
++    chmod 660 /sys/class/timed_output/vibrator/motor_type
++    chmod 660 /sys/class/timed_output/vibrator/event_cmd
++    chmod 660 /sys/class/timed_output/vibrator/pattern_length
++    chmod 660 /sys/class/timed_output/vibrator/ext_control
++    chmod 660 /sys/class/timed_output/vibrator/vibe_state
++    chmod 660 /sys/class/timed_output/vibrator/intensities
++    chmod 660 /sys/class/timed_output/vibrator/haptic_intensities
++
++    chmod 660 /sys/class/leds/vibrator/intensity
++    chmod 660 /sys/class/leds/vibrator/force_touch_intensity
++    chmod 660 /sys/class/leds/vibrator/multi_freq
++    chmod 660 /sys/class/leds/vibrator/haptic_engine
++    chmod 660 /sys/class/leds/vibrator/cp_trigger_index
++    chmod 660 /sys/class/leds/vibrator/cp_trigger_queue
++    chmod 660 /sys/class/leds/vibrator/num_waves
++    chmod 660 /sys/class/leds/vibrator/motor_type
++    chmod 660 /sys/class/leds/vibrator/event_cmd
++    chmod 660 /sys/class/leds/vibrator/pattern_length
++    chmod 660 /sys/class/leds/vibrator/ext_control
++    chmod 660 /sys/class/leds/vibrator/vibe_state
++    chmod 660 /sys/class/leds/vibrator/intensities
++    chmod 660 /sys/class/leds/vibrator/haptic_intensities
++    chown system system /sys/class/timed_output/vibrator/enable
++    chmod 660 /sys/class/timed_output/vibrator/enable
+diff --git a/sepolicy/vendor/file_contexts b/sepolicy/vendor/file_contexts
+index c51a29f..4a0df1e 100644
+--- a/sepolicy/vendor/file_contexts
++++ b/sepolicy/vendor/file_contexts
+@@ -26,3 +26,9 @@
+ /sys/devices/platform/soc/soc:battery/power_supply/battery/cisd_tx_data_json u:object_r:vendor_sysfs_battery_supply:s0
+ /sys/devices/platform/soc/soc:battery/power_supply/battery/cisd_event_data u:object_r:vendor_sysfs_battery_supply:s0
+ /sys/devices/platform/soc/soc:battery/power_supply/battery/cisd_event_data_json u:object_r:vendor_sysfs_battery_supply:s0
++
++/(vendor|system/vendor)/bin/hw/vendor\.lineage\.health-service\.beyond2qlte       u:object_r:hal_lineage_health_default_exec:s0
++/(vendor|system/vendor)/bin/hw/vendor\.lineage\.powershare-service\.beyond2qlte   u:object_r:hal_lineage_powershare_default_exec:s0
++/(vendor|system/vendor)/bin/hw/vendor\.lineage\.touch-service\.beyond2qlte        u:object_r:hal_lineage_touch_default_exec:s0
++/(vendor|system/vendor)/bin/hw/vendor\.lineage\.livedisplay-service\.beyond2qlte  u:object_r:hal_lineage_livedisplay_sysfs_exec:s0
++/(vendor|system/vendor)/bin/hw/android\.hardware\.vibrator-service\.samsung\.beyond2qlte  u:object_r:hal_vibrator_default_exec:s0
+diff --git a/sepolicy/vendor/genfs_contexts b/sepolicy/vendor/genfs_contexts
+index 6c9210a..b0b5886 100644
+--- a/sepolicy/vendor/genfs_contexts
++++ b/sepolicy/vendor/genfs_contexts
+@@ -27,3 +27,12 @@ genfscon sysfs /devices/platform/soc/soc:battery/power_supply/battery/cisd_event
+ genfscon sysfs /devices/platform/soc/soc:battery/power_supply/battery/cisd_wire_count u:object_r:vendor_sysfs_battery_supply:s0
+ genfscon sysfs /devices/platform/soc/soc:battery/power_supply/battery/batt_capacity_max u:object_r:vendor_sysfs_battery_supply:s0
+ genfscon sysfs /devices/platform/soc/soc:battery/power_supply/battery/batt_type u:object_r:vendor_sysfs_battery_supply:s0
++
++# SM-G9750 battery control, PowerShare, and mDNIe outdoor/RGB sysfs nodes.
++not_recovery(`
++    genfscon sysfs /devices/platform/soc/soc:battery/power_supply/battery/batt_slate_mode u:object_r:sysfs_battery_writable:s0
++    genfscon sysfs /devices/platform/soc/soc:battery/power_supply/battery/wc_tx_en u:object_r:sysfs_battery_writable:s0
++    genfscon sysfs /devices/platform/soc/soc:battery/power_supply/battery/wc_tx_stop_capacity u:object_r:sysfs_battery_writable:s0
++    genfscon sysfs /devices/virtual/mdnie/mdnie/outdoor u:object_r:sysfs_livedisplay_tuneable:s0
++    genfscon sysfs /devices/virtual/mdnie/mdnie/sensorRGB u:object_r:sysfs_livedisplay_tuneable:s0
++')

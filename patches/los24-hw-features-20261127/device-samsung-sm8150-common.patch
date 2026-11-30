@@ -1,0 +1,12 @@
+diff --git a/sepolicy/vendor/beyondq-hardware.te b/sepolicy/vendor/beyondq-hardware.te
+index 49b2438..39106d1 100644
+--- a/sepolicy/vendor/beyondq-hardware.te
++++ b/sepolicy/vendor/beyondq-hardware.te
+@@ -59,4 +59,7 @@ not_recovery(`
+ 
+     type beyondq_sysfs_rcu, fs_type, sysfs_type;
+     allow vendor_init beyondq_sysfs_rcu:file { getattr open write };
++    allow vendor_init { sysfs_battery_writable sysfs_touchscreen_writable sysfs_livedisplay_tuneable sysfs_vibrator }:file setattr;
++    allow hal_vibrator_default sysfs_vibrator:dir r_dir_perms;
++    allow hal_vibrator_default sysfs_vibrator:file rw_file_perms;
+ ')
