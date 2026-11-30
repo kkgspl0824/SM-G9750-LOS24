@@ -1,0 +1,40 @@
+{
+  "name": "los24-hw-features-sefix-20261130",
+  "target": "SM-G9750 / beyond2qlte (Qualcomm SM8150)",
+  "android_version": "Android 17 / LineageOS 24.0 / SDK 37",
+  "kernel_release": "4.14.190-kk-build",
+  "official_manifest_commit": "913c6baa35ffa32be9ae33368cac69dbec6ead4b",
+  "base_patch_set": "patches/los24-hw-features-20261127",
+  "build_datetime": 1796007600,
+  "build_number": "eng.user.los24.20261130.hwsefix",
+  "projects": {
+    "device/samsung/beyond2qlte": {
+      "head": "9d9e90df1a11b7ca72f76c6553cc5eb5558c8549",
+      "patch": "device-samsung-beyond2qlte.patch",
+      "sha256": "494fb489d83749dd6c257a4b5a3611262712a742f9dd925f86bdaa6c25e0e4f6",
+      "type": "incremental_on_top_of_los24-hw-features-20261127",
+      "files": [
+        "sepolicy/vendor/file_contexts"
+      ]
+    }
+  },
+  "packaging": {
+    "vendor_files": "vendor-files.txt",
+    "vendor_files_sha256": "75c88a0c01f8b4543a6ed908d947b1cef901c62908c5e406c2bd42b52d508e40",
+    "vendor_additions": "vendor-additions.txt",
+    "vendor_additions_sha256": "bc09e8aeeaa14e7bef5bbd242e1c3c1817eca3933bfd43c83d0b6cc845405b93",
+    "finalize_patch": "finalize-target-files.patch",
+    "finalize_patch_sha256": "a90f228dc73c5cfb08402304162f7defa6a4d81718f27a92e42a88f0974cff70",
+    "finalize_patch_base": "rebuild/SM-G9750-LOS24-runtimefix8-nfc-rebuildfix2-20261113/tools/finalize-target-files.py"
+  },
+  "artifacts": {
+    "dir": "artifacts/sm-g9750-lineage24-hw-features-sefix-20261130",
+    "rom": "lineage-24.0-20261130-UNOFFICIAL-beyond2qlte.zip",
+    "rom_bytes": 1833382492,
+    "rom_sha256": "96c156edc1f2f8add28f016d17648004972230e950ea5e468fe5a7049943330a",
+    "target_files": "target-files.zip",
+    "target_files_bytes": 3971852147,
+    "target_files_sha256": "5037ca8b474877ad15ae5e251818bbc3ebe001b2bb6998ef04a4419b9951c411",
+    "pinned_manifest_sha256": "2be3e7c506c9344d46570ae9c7127771b0c0cc26ca880e29edb4761d52730f96"
+  }
+}

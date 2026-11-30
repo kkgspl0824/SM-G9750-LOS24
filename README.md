@@ -6,6 +6,7 @@
 
 | 位置 | 内容 |
 | --- | --- |
+| [硬件特性 SELinux 修复补丁](patches/los24-hw-features-sefix-20261130) | 在 `vendor_file_contexts` 为 `batt_slate_mode`、`wc_tx_en`、`wc_tx_stop_capacity` 显式标注 `sysfs_battery_writable` 并纳入 `vendor-files.txt` 注入，修复 Charging Control 与 PowerShare 写入权限。 |
 | [硬件特性与稳定性增量补丁](patches/los24-hw-features-20261127) | 基于显示色彩模式增量包的 60 Hz SF 偏移、Aperture 辅助镜头、Charging Control / PowerShare / GloveMode / LiveDisplay（不含 DisplayModes）与线性马达 AIDL V2 服务、bcmdhd 发送超时收紧及 vendor 封包更新。 |
 | [显示色彩模式增量补丁](patches/los24-color-modes-20261127) | 新增 `config_availableColorModes=[0, 1, 2, 3]` Product RRO 覆盖，基于出厂 QDCM 提供自然色、增强色、饱和色与自动调节模式。 |
 | [功耗与性能优化增量补丁](patches/los24-power-opt-20261127) | 基于 kk-build 固定清单的 CPU 调频/PowerHint、4 GiB ZRAM、RCU/sched_boost 复位、Wi-Fi 日志精简、cortex-a76 架构属性、power_profile.xml RRO 及 vendor 封包更新。 |
@@ -34,4 +35,5 @@
 - **应用冻结**：为 4.14 内核补充 cgroup v2 freezer 和 Binder 冻结接口。已在前一版实测 TikTok 锁屏后自动冻结，2026-11-26 版内核版本为 `4.14.190-kk-build`。
 - **功耗与性能调优（2026-11-27）**：释放 `policy0` 300 MHz 最低频并将 `LAUNCH` Hint 缩至 2000ms，优化三簇 `schedutil` 限流与 `pl=0`，ZRAM 扩容至 4 GiB（`lz4`、`page-cluster=0`、`swappiness=100`），开机后关闭 `rcu_expedited`/归零 `sched_boost` 并补充仅限 `not_recovery` 的 `beyondq_sysfs_rcu` SELinux 规则，关闭 Wi-Fi `-dd`/`.logtrace.info` 与残留调试属性，切换 `cortex-a76` 运行时变体并补全 `power_profile.xml` 电量模型。2026-11-27 已通过手机本地 OTA 安装并完成实机回读核验。
 - **显示色彩模式（2026-11-27）**：新增 `overlay-product` `config_availableColorModes=[0, 1, 2, 3]`，复用出厂 Qualcomm QDCM 校色在“设置 → 显示 → 颜色”提供自然色、增强色、饱和色与自动调节，并递增构建时间戳；已完成增量构建、QA 校验与 SHA-256 核对，实机安装与切换观感待验证。
-- **硬件特性与稳定性增强（2026-11-30）**：精简 60 Hz SurfaceFlinger phase offsets 并移除 4 条无效 `high_fps_*`，开启 Aperture 辅助镜头（忽略 ID `3`），新增 5 项静态 C++ AIDL 服务（Charging Control V2、PowerShare V1、GloveMode V1、仅含户外增亮与 RGB 校准的 LiveDisplay V1、线性马达震动 V2 并覆盖禁用旧 `sec-vibrator-2-2`），同步收紧内核 `bcmdhd` 发送超时（`500` → `200`）并更新 SELinux、VINTF 与 `finalize-target-files.py` 注入校验。已完成增量构建、封包 QA 与本机产物 SHA-256 核对，实机安装与功能验证待进行。
+- **硬件特性与稳定性增强（2026-11-30）**：精简 60 Hz SurfaceFlinger phase offsets 并移除 4 条无效 `high_fps_*`，开启 Aperture 辅助镜头（忽略 ID `3`），新增 5 项静态 C++ AIDL 服务（Charging Control V2、PowerShare V1、GloveMode V1、仅含户外增亮与 RGB 校准的 LiveDisplay V1、线性马达震动 V2 并覆盖禁用旧 `sec-vibrator-2-2`），同步收紧内核 `bcmdhd` 发送超时（`500` → `200`）并更新 SELinux、VINTF 与 `finalize-target-files.py` 注入校验。已完成增量构建、封包 QA 与本机产物 SHA-256 核对。后续实机排查发现 Charging Control 访问电池节点时触发 SELinux 拒绝，见下方修复记录。
+- **电池可写节点 SELinux 标签修复（2026-11-30）**：在 `device/samsung/beyond2qlte/sepolicy/vendor/file_contexts` 为 `batt_slate_mode`、`wc_tx_en`、`wc_tx_stop_capacity` 标注 `sysfs_battery_writable` 并将 `etc/selinux/vendor_file_contexts` 纳入 vendor 封包注入与断言；实机安装 `24.0-20261130-UNOFFICIAL-beyond2qlte` 后确认 5 项新增 AIDL 服务全部在线、相关 AVC 拒绝清零、Charging Control 恢复正常状态读取（达 85% 实际截断与 PowerShare/GloveMode 物理交互待日常实操验证）。

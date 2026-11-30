@@ -1,0 +1,14 @@
+diff --git a/sepolicy/vendor/file_contexts b/sepolicy/vendor/file_contexts
+index 4a0df1e..5c3b4c3 100644
+--- a/sepolicy/vendor/file_contexts
++++ b/sepolicy/vendor/file_contexts
+@@ -26,6 +26,9 @@
+ /sys/devices/platform/soc/soc:battery/power_supply/battery/cisd_tx_data_json u:object_r:vendor_sysfs_battery_supply:s0
+ /sys/devices/platform/soc/soc:battery/power_supply/battery/cisd_event_data u:object_r:vendor_sysfs_battery_supply:s0
+ /sys/devices/platform/soc/soc:battery/power_supply/battery/cisd_event_data_json u:object_r:vendor_sysfs_battery_supply:s0
++/sys/devices/platform/soc/soc:battery/power_supply/battery/batt_slate_mode u:object_r:sysfs_battery_writable:s0
++/sys/devices/platform/soc/soc:battery/power_supply/battery/wc_tx_en u:object_r:sysfs_battery_writable:s0
++/sys/devices/platform/soc/soc:battery/power_supply/battery/wc_tx_stop_capacity u:object_r:sysfs_battery_writable:s0
+ 
+ /(vendor|system/vendor)/bin/hw/vendor\.lineage\.health-service\.beyond2qlte       u:object_r:hal_lineage_health_default_exec:s0
+ /(vendor|system/vendor)/bin/hw/vendor\.lineage\.powershare-service\.beyond2qlte   u:object_r:hal_lineage_powershare_default_exec:s0
