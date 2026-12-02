@@ -1,0 +1,85 @@
+diff --git a/arch/arm64/configs/lineage_sm_g9750_defconfig b/arch/arm64/configs/lineage_sm_g9750_defconfig
+--- a/arch/arm64/configs/lineage_sm_g9750_defconfig
++++ b/arch/arm64/configs/lineage_sm_g9750_defconfig
+@@ -400,10 +400,10 @@
+ CONFIG_IOSCHED_DEADLINE=y
+ CONFIG_IOSCHED_CFQ=y
+ CONFIG_CFQ_GROUP_IOSCHED=y
+-# CONFIG_DEFAULT_DEADLINE is not set
+-CONFIG_DEFAULT_CFQ=y
++CONFIG_DEFAULT_DEADLINE=y
++# CONFIG_DEFAULT_CFQ is not set
+ # CONFIG_DEFAULT_NOOP is not set
+-CONFIG_DEFAULT_IOSCHED="cfq"
++CONFIG_DEFAULT_IOSCHED="deadline"
+ CONFIG_MQ_IOSCHED_DEADLINE=y
+ CONFIG_MQ_IOSCHED_KYBER=y
+ # CONFIG_IOSCHED_BFQ is not set
+@@ -767,7 +767,7 @@
+ CONFIG_PM_OPP=y
+ CONFIG_PM_CLK=y
+ CONFIG_PM_GENERIC_DOMAINS=y
+-# CONFIG_WQ_POWER_EFFICIENT_DEFAULT is not set
++CONFIG_WQ_POWER_EFFICIENT_DEFAULT=y
+ CONFIG_PM_GENERIC_DOMAINS_SLEEP=y
+ CONFIG_PM_GENERIC_DOMAINS_OF=y
+ CONFIG_CPU_PM=y
+@@ -902,13 +902,14 @@
+ # CONFIG_TCP_CONG_ILLINOIS is not set
+ # CONFIG_TCP_CONG_DCTCP is not set
+ # CONFIG_TCP_CONG_CDG is not set
+-# CONFIG_TCP_CONG_BBR is not set
+-CONFIG_DEFAULT_BIC=y
++CONFIG_TCP_CONG_BBR=y
++# CONFIG_DEFAULT_BIC is not set
+ # CONFIG_DEFAULT_CUBIC is not set
+ # CONFIG_DEFAULT_HTCP is not set
+ # CONFIG_DEFAULT_WESTWOOD is not set
+ # CONFIG_DEFAULT_RENO is not set
+-CONFIG_DEFAULT_TCP_CONG="bic"
++CONFIG_DEFAULT_BBR=y
++CONFIG_DEFAULT_TCP_CONG="bbr"
+ # CONFIG_TCP_MD5SIG is not set
+ CONFIG_IPV6=y
+ CONFIG_IPV6_ROUTER_PREF=y
+@@ -1237,13 +1238,19 @@
+ # CONFIG_NET_SCH_CHOKE is not set
+ # CONFIG_NET_SCH_QFQ is not set
+ # CONFIG_NET_SCH_CODEL is not set
+-# CONFIG_NET_SCH_FQ_CODEL is not set
+-# CONFIG_NET_SCH_FQ is not set
++CONFIG_NET_SCH_FQ_CODEL=y
++CONFIG_NET_SCH_FQ=y
+ # CONFIG_NET_SCH_HHF is not set
+ # CONFIG_NET_SCH_PIE is not set
+ CONFIG_NET_SCH_INGRESS=y
+ # CONFIG_NET_SCH_PLUG is not set
+-# CONFIG_NET_SCH_DEFAULT is not set
++CONFIG_NET_SCH_DEFAULT=y
++CONFIG_DEFAULT_FQ=y
++# CONFIG_DEFAULT_CODEL is not set
++# CONFIG_DEFAULT_FQ_CODEL is not set
++# CONFIG_DEFAULT_SFQ is not set
++# CONFIG_DEFAULT_PFIFO_FAST is not set
++CONFIG_DEFAULT_NET_SCH="fq"
+ 
+ #
+ # Classification
+diff --git a/drivers/pci/host/pci-msm.c b/drivers/pci/host/pci-msm.c
+--- a/drivers/pci/host/pci-msm.c
++++ b/drivers/pci/host/pci-msm.c
+@@ -4745,8 +4745,12 @@
+ 		max_retries = retries;
+ 	total_enable_cnt++;
+ 
+-	PCIE_ERR(dev, "RC%d: number of PHY retries:%ld(Max:%d, Total:%ld).\n",
+-		dev->rc_idx, retries, max_retries, total_enable_cnt);
++	if (retries > 1)
++		PCIE_ERR(dev, "RC%d: number of PHY retries:%ld(Max:%d, Total:%ld).\n",
++			dev->rc_idx, retries, max_retries, total_enable_cnt);
++	else
++		PCIE_DBG(dev, "RC%d: number of PHY retries:%ld(Max:%d, Total:%ld).\n",
++			dev->rc_idx, retries, max_retries, total_enable_cnt);
+ #else
+ 	PCIE_DBG(dev, "RC%d: number of PHY retries:%ld.\n",
+ 		dev->rc_idx, retries);

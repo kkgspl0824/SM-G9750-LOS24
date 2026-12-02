@@ -1,0 +1,36 @@
+{
+  "name": "los24-kernel-net-opt-20261202",
+  "target": "SM-G9750 / beyond2qlte (Qualcomm SM8150)",
+  "android_version": "Android 17 / LineageOS 24.0 / SDK 37",
+  "kernel_release": "4.14.190-kk-build",
+  "official_manifest_commit": "913c6baa35ffa32be9ae33368cac69dbec6ead4b",
+  "base_patch_set": "patches/los24-hw-features-sefix-20261130",
+  "build_datetime": 1796207400,
+  "build_number": "eng.user.los24.20261202.knet",
+  "projects": {
+    "kernel/samsung/sm8150-common": {
+      "head": "d1d9579baf3fc993b91d8ee22227fbb50464c8b4",
+      "patch": "kernel-samsung-sm8150-common.patch",
+      "sha256": "4b9bfddf49be6fa57ab244262ea8751c1e7cfed125cb92185fb58feb8f4a3bca",
+      "type": "incremental_on_top_of_los24-hw-features-sefix-20261130",
+      "files": [
+        "arch/arm64/configs/lineage_sm_g9750_defconfig",
+        "drivers/pci/host/pci-msm.c"
+      ]
+    }
+  },
+  "kernel_artifacts": {
+    "kernel_sha256": "4bd540f7869490dca6f2c7e57ea34e0586aa007108fdbb5174ac4f81fcbadcfb",
+    "vmlinux_sha256": "d1fe4261ef5ba009d8473da79ea9bf0d65253f3c4fb45b33d6d235efd656c46a"
+  },
+  "artifacts": {
+    "dir": "artifacts/sm-g9750-lineage24-kernel-net-opt-20261202",
+    "rom": "lineage-24.0-20261202-UNOFFICIAL-beyond2qlte.zip",
+    "rom_bytes": 1833398387,
+    "rom_sha256": "e210c0c80ab5770a833f442f76b7824d27ae91bacf963bb5d03d90754ce37543",
+    "target_files": "target-files.zip",
+    "target_files_bytes": 3971930482,
+    "target_files_sha256": "102a8675b80cb70653c64d21b24bf77e9ccef53e7913ff186e8207f8993cebd6",
+    "pinned_manifest_sha256": "2be3e7c506c9344d46570ae9c7127771b0c0cc26ca880e29edb4761d52730f96"
+  }
+}
