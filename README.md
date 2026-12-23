@@ -40,6 +40,7 @@
 | 3 | 依次应用[功耗与调频](patches/los24-power-opt-20261127/)、[四种显示色彩模式](patches/los24-color-modes-20261127/)、[辅助镜头与硬件服务](patches/los24-hw-features-20261127/)、[电池节点 SELinux 标签](patches/los24-hw-features-sefix-20261130/)和[内核网络与待机优化](patches/los24-kernel-net-opt-20261202/)。 |
 | 4 | 应用[电话框架与 IMS](patches/los24-telephony-20261222/)和[常见运营商配置](patches/los24-carriers-20261222/)，从空 `out` 整编通话版。 |
 | 5 | 应用[免提补丁](patches/los24-speaker-20261222/)，沿用上一步的 `out` 增量编译。切换内置听筒和扬声器时先更新播放路径，再更新麦克风，避免三星音频驱动读取上一次的输出设备。 |
+| 6 | 可选叠加[运行态第一阶段优化](patches/los24-runtime-opt-20261223/)（复现上表 `1797931695` 成品时停在第 5 步）：解包三星 `IRadio 1.4` 位打包的双栈/IMS MTU 并补齐空卡槽判空，静默 `keystore2` 回收旧版 Keymaster 4.0 密钥时的 `UNIMPLEMENTED` 报错，启用 `persist.vendor.delta_time.enable=true` 恢复冷启动时钟。已通过离线重放与单测，待整编与实机验收。 |
 
 [source/](source/) 保留部分源码快照。[rebuild/](rebuild/) 中公开的工具对应历史版本。仅核对本次替换的两份三星补丁时，可在仓库根目录运行 `(cd patches/los24-upstream-20261222 && sha256sum -c SHA256SUMS)`。
 

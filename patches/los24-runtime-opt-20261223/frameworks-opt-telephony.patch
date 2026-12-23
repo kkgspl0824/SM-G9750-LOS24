@@ -1,0 +1,85 @@
+diff --git a/src/java/com/android/internal/telephony/RILUtils.java b/src/java/com/android/internal/telephony/RILUtils.java
+index 861bc76acebd10e942aef92ead64523422fe78f5..7f02fa6cf1e62ed7aec5af6e337ff6a710d00692 100644
+--- a/src/java/com/android/internal/telephony/RILUtils.java
++++ b/src/java/com/android/internal/telephony/RILUtils.java
+@@ -322,6 +322,7 @@ import android.net.InetAddresses;
+ import android.net.LinkAddress;
+ import android.net.LinkProperties;
+ import android.os.SystemClock;
++import android.os.SystemProperties;
+ import android.service.carrier.CarrierIdentifier;
+ import android.telephony.AccessNetworkConstants;
+ import android.telephony.AccessNetworkConstants.RadioAccessNetworkType;
+@@ -3503,7 +3504,14 @@ public class RILUtils {
+             dnses = result.dnses.toArray(new String[0]);
+             gateways = result.gateways.toArray(new String[0]);
+             pcscfs = result.pcscf.toArray(new String[0]);
+-            mtu = mtuV4 = mtuV6 = result.mtu;
++            if ("beyond2qlte".equals(SystemProperties.get("ro.product.system.device"))) {
++                int[] unpackedMtu = unpackSamsungHal14Mtu(result.mtu);
++                mtu = unpackedMtu[0];
++                mtuV4 = unpackedMtu[1];
++                mtuV6 = unpackedMtu[2];
++            } else {
++                mtu = mtuV4 = mtuV6 = result.mtu;
++            }
+             if (addresses != null) {
+                 for (String address : addresses) {
+                     laList.add(convertToLinkAddress(address));
+@@ -3739,6 +3747,31 @@ public class RILUtils {
+         return mtu & ~1;
+     }
+ 
++    /**
++     * Samsung's IRadio 1.4 RIL packs (mtuV6 << 16) | (mtuV4 & 0xffff) into the single 32-bit
++     * SetupDataCallResult.mtu field (e.g. 85196800 = 1300 << 16 on IPv6 IMS PDNs).
++     * Returns {mtu, mtuV4, mtuV6}, falling back to 0 when unset or out of cellular bounds.
++     */
++    @VisibleForTesting
++    static int[] unpackSamsungHal14Mtu(int rawMtu) {
++        if (rawMtu <= 0) {
++            return new int[]{0, 0, 0};
++        }
++        int rawV4;
++        int rawV6;
++        if (rawMtu <= 0xFFFF) {
++            rawV4 = rawMtu;
++            rawV6 = rawMtu;
++        } else {
++            rawV4 = rawMtu & 0xFFFF;
++            rawV6 = (rawMtu >>> 16) & 0xFFFF;
++        }
++        int mtuV4 = (rawV4 >= 576 && rawV4 <= 9216) ? rawV4 : 0;
++        int mtuV6 = (rawV6 >= 1280 && rawV6 <= 9216) ? rawV6 : 0;
++        int mtu = Math.max(mtuV4 >= 1280 ? mtuV4 : 0, mtuV6);
++        return new int[]{mtu, mtuV4, mtuV6};
++    }
++
+     private static NetworkSliceInfo convertHalSliceInfo(android.hardware.radio.V1_6.SliceInfo si) {
+         NetworkSliceInfo.Builder builder = new NetworkSliceInfo.Builder()
+                 .setSliceServiceType(si.sst)
+diff --git a/src/java/com/android/internal/telephony/analytics/TelephonyAnalytics.java b/src/java/com/android/internal/telephony/analytics/TelephonyAnalytics.java
+index 6ee0dadc2ea41ed56d23d5f5b305b5d85d433968..c4fb73085fcbd51c991daf6d6e365e4f65ff0b4f 100644
+--- a/src/java/com/android/internal/telephony/analytics/TelephonyAnalytics.java
++++ b/src/java/com/android/internal/telephony/analytics/TelephonyAnalytics.java
+@@ -135,12 +135,17 @@ public class TelephonyAnalytics {
+     @SuppressLint("MissingPermission")
+     private int getSubId() {
+         int subId = INVALID_SUB_ID;
++        if (mSubscriptionManager == null) {
++            return subId;
++        }
+         try {
+             SubscriptionInfo info =
+                     mSubscriptionManager.getActiveSubscriptionInfoForSimSlotIndex(mSlotIndex);
+-            subId = info.getSubscriptionId();
+-            Rlog.d("TelephonyAnalyticsSubId", "SubId = " + subId
+-                    + "SlotIndex = " + mSlotIndex);
++            if (info != null) {
++                subId = info.getSubscriptionId();
++                Rlog.d("TelephonyAnalyticsSubId", "SubId = " + subId
++                        + "SlotIndex = " + mSlotIndex);
++            }
+         } catch (NullPointerException e) {
+             Rlog.e("TelephonyAnalyticsSubId", "Null Pointer Exception Caught");
+         }

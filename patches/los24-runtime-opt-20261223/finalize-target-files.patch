@@ -1,0 +1,12 @@
+diff --git a/finalize-target-files.py b/finalize-target-files.py
+index 7585e7a9bb236bf3602bcfb84002a5bcf5c8e16c..cc5cd5c2279ba885db137313eba0b4821a5b4e99 100644
+--- a/finalize-target-files.py
++++ b/finalize-target-files.py
+@@ -194,6 +194,7 @@ def main():
+             assert b'debug.sf.high_fps_' not in bp_bytes
+             assert b'debug.sf.early_phase_offset_ns=1500000' in bp_bytes
+             assert b'debug.sf.early_gl_phase_offset_ns=3000000' in bp_bytes
++            assert b'persist.vendor.delta_time.enable=true' in bp_bytes
+             for hal_name in (
+                 'vendor.lineage.health',
+                 'vendor.lineage.livedisplay',

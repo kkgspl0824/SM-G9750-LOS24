@@ -1,0 +1,10 @@
+diff --git a/rootdir/vendor-opt/build.prop b/rootdir/vendor-opt/build.prop
+index d9189ee1e1910515a1c3fddc1489b03d243db028..2497fc7c76773cb543ea0fe14a6cecb5c1bb3eab 100644
+--- a/rootdir/vendor-opt/build.prop
++++ b/rootdir/vendor-opt/build.prop
+@@ -238,4 +238,5 @@ ro.vendor.nfc.support.ese=true
+ ro.gfx.driver.0=com.samsung.gamedriver.sm8150
+ graphics.gpu.profiler.vulkan_layer_apk=com.samsung.vklayer.sm8150
+ graphics.gpu.profiler.support=true
++persist.vendor.delta_time.enable=true
+ 

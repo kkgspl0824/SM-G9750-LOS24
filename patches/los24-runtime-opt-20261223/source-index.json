@@ -1,0 +1,61 @@
+{
+  "name": "los24-runtime-opt-20261223",
+  "target": "SM-G9750 / beyond2qlte",
+  "base_patch_set": "patches/los24-speaker-20261222",
+  "base_rom_sha256": "95c13df3f5e55614981e8d913024fd24583033fd73a1ff26e2910bcc7140ef5d",
+  "manifest": "../../manifests/lineage24-telephony-20261222-pinned.xml",
+  "manifest_sha256": "9de34d070ea7a55b59d3f6e27a06621da11cf35fffb420f7616c9f903d3827ae",
+  "projects": {
+    "frameworks/opt/telephony": {
+      "head": "3e3411c08a55b32f42dd5d7cbcd10bc33c12f705",
+      "patch": "frameworks-opt-telephony.patch",
+      "sha256": "9bcbc16cb84109fd8c6e3bfbca6508a4e54f07b5581408fca32ee87028356e90",
+      "files": {
+        "src/java/com/android/internal/telephony/RILUtils.java": {
+          "before": "5f3d7cbaf6c030e5ea3423d6676df49e8f3f8412bd92da95c9bc05cfa2deaf9b",
+          "after": "b8a33f28fded5e5d63f3cf04e7e5a7890a99dd8c7fac0fe7142cbcee87325b5c"
+        },
+        "src/java/com/android/internal/telephony/analytics/TelephonyAnalytics.java": {
+          "before": "c5a390e33d32d919f3f3195aa2182b95e8315434cfe5c99da91486a11b7ceba8",
+          "after": "0e8e47d4c48d4d8723b08c8e3b7224f251052e1a5d2b072e4f9a44a2fa22799c"
+        }
+      }
+    },
+    "system/security": {
+      "head": "123cc4af487922618cd99f28d05736e47eba7b00",
+      "patch": "system-security.patch",
+      "sha256": "086b00117bb586d295a093914c21dede1a20b24b915b4e274f7d2c2f9ce4ebec",
+      "files": {
+        "keystore2/src/gc.rs": {
+          "before": "752dad73e90a9615f07ccc78e4178c521d150df5b45b4a605417cd72919f4d12",
+          "after": "f094f5acc9e9e427a1300f5819070aa49a433ad7d341b7a1fb4dcc5790b8cf92"
+        }
+      }
+    },
+    "device/samsung/beyond2qlte": {
+      "head": "9d9e90df1a11b7ca72f76c6553cc5eb5558c8549",
+      "patch": "device-samsung-beyond2qlte.patch",
+      "sha256": "73ca8f0d2f0729201bd5152ffd5f718bcafb825d416c79fd8780ab25d09b9561",
+      "files": {
+        "rootdir/vendor-opt/build.prop": {
+          "before": "0d5c102b332010834935c7c59e9c483db37bbf111ea953dea033c25e2866b27d",
+          "after": "12ffe32572d76419ef8cd333cad2175289f22cfe03431317347878edbd381887"
+        }
+      }
+    }
+  },
+  "packaging": {
+    "patch": "finalize-target-files.patch",
+    "sha256": "4b2fde544503a5df89cbf9d248a8d6a159a2d7366c57662a905c9510e9c5585f",
+    "files": {
+      "finalize-target-files.py": {
+        "before": "f8ab35f2828bd782a4a3a2fa56e863d2bb545e5043e8ca48b1efb6267389463d",
+        "after": "dedb9ba79b1bad36ec8afdb28c6f6a905a930151c768b317e11e5c53218ba813"
+      }
+    }
+  },
+  "tests": {
+    "tests/SamsungHal14MtuTest.java": "19ca6777dfd44e9d34e30d762268a21a0fb09c58aae63550f6b210b86016f36d",
+    "tests/check-phase1.py": "156a1eb728c9e92595b3e7bfd65c78c32d62ca0468540e7dbac116e532d3d7ca"
+  }
+}

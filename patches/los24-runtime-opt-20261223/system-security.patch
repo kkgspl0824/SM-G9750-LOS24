@@ -1,0 +1,72 @@
+diff --git a/keystore2/src/gc.rs b/keystore2/src/gc.rs
+index a172add9fc882ff6459f7643dc9a61d40be1a150..00b9ac6226fd9689c5090b45ea74f3fac0745bd9 100644
+--- a/keystore2/src/gc.rs
++++ b/keystore2/src/gc.rs
+@@ -22,6 +22,7 @@ use crate::ks_err;
+ use crate::{
+     async_task,
+     database::{KeystoreDB, SupersededBlob, Uuid},
++    error::{Error, ErrorCode},
+     globals,
+     super_key::SuperKeyManager,
+ };
+@@ -128,7 +129,8 @@ impl GcInternal {
+                     .unwrap()
+                     .unwrap_key_if_required(&metadata, &blob)
+                     .context(ks_err!("Trying to unwrap to-be-deleted blob.",))?;
+-                (self.invalidate_key)(uuid, &blob).context(ks_err!("Trying to invalidate key."))?;
++                ignore_unimplemented_invalidate((self.invalidate_key)(uuid, &blob))
++                    .context(ks_err!("Trying to invalidate key."))?;
+             }
+         }
+         Ok(())
+@@ -165,3 +167,49 @@ impl GcInternal {
+         }
+     }
+ }
++
++fn ignore_unimplemented_invalidate(res: Result<()>) -> Result<()> {
++    match res {
++        Err(e)
++            if matches!(
++                e.root_cause().downcast_ref::<Error>(),
++                Some(Error::Km(ErrorCode::UNIMPLEMENTED))
++            ) =>
++        {
++            log::debug!("KeyMint backend does not implement deleteKey during GC.");
++            Ok(())
++        }
++        other => other,
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::error::ResponseCode;
++
++    #[test]
++    fn test_ignore_unimplemented_invalidate() {
++        assert!(ignore_unimplemented_invalidate(Ok(())).is_ok());
++
++        let unimplemented = Err::<(), Error>(Error::Km(ErrorCode::UNIMPLEMENTED))
++            .context("Trying to invalidate key blob.");
++        assert!(ignore_unimplemented_invalidate(unimplemented).is_ok());
++
++        let km_other = Err::<(), Error>(Error::Km(ErrorCode::UNKNOWN_ERROR))
++            .context("Trying to invalidate key blob.");
++        let err = ignore_unimplemented_invalidate(km_other).unwrap_err();
++        assert_eq!(
++            err.root_cause().downcast_ref::<Error>(),
++            Some(&Error::Km(ErrorCode::UNKNOWN_ERROR))
++        );
++
++        let rc_err =
++            Err::<(), Error>(Error::Rc(ResponseCode::SYSTEM_ERROR)).context("System failure.");
++        let err = ignore_unimplemented_invalidate(rc_err).unwrap_err();
++        assert_eq!(
++            err.root_cause().downcast_ref::<Error>(),
++            Some(&Error::Rc(ResponseCode::SYSTEM_ERROR))
++        );
++    }
++}
