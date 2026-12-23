@@ -2,10 +2,16 @@
 
 三星 Galaxy S10+ 骁龙版 SM-G9750（beyond2qlte）的 LineageOS 24 / Android 17 移植材料，SDK 37，真实内核为 Linux 4.14.190。
 
+**2026-12-23 实机验证**　中国联通 VoLTE 去电接通并保持 LTE，听筒与免提双向切换正常。系统报告 −103 dBm，状态栏显示 3 格，与运营商阈值一致。其他运营商仅核对配置，来电和移动中的信号变化仍待验证。
+
 ## 代码包含什么
 
 | 位置 | 内容 |
 | --- | --- |
+| [12 月 22 日 LOS24 源码适配](patches/los24-upstream-20261222/) | [1,251 个项目的固定清单](manifests/lineage24-telephony-20261222-pinned.xml)、三星 ION 和指纹适配、补丁应用顺序。 |
+| [联通 VoLTE 与 LTE 信号格](patches/los24-telephony-20261222/) | 接入 Android 17 IMS 通话和媒体服务。基带未提供有效强度时，使用已注册 LTE 小区的有效读数。 |
+| [常见运营商 VoLTE 配置](patches/los24-carriers-20261222/) | 在联通补丁上扩展至大陆 4 家和港澳台、海外 14 个品牌，已核对 41 个归属网编号和 34 条配置规则。 |
+| [通话免提切换](patches/los24-speaker-20261222/) | 切换听筒和扬声器时先更新播放设备，再更新麦克风，修复三星音频驱动沿用上一次输出的问题。 |
 | [内核网络与待机精修补丁](patches/los24-kernel-net-opt-20261202) | 启用并默认使用 TCP BBR + fq（编入 fq_codel）、将单队列 UFS 默认 I/O 调度器从 cfq 切为 deadline、开启 CONFIG_WQ_POWER_EFFICIENT_DEFAULT=y，并将 pci-msm.c 正常 retries <= 1 日志降回 PCIE_DBG。 |
 | [硬件特性 SELinux 修复补丁](patches/los24-hw-features-sefix-20261130) | 在 `vendor_file_contexts` 为 `batt_slate_mode`、`wc_tx_en`、`wc_tx_stop_capacity` 显式标注 `sysfs_battery_writable` 并纳入 `vendor-files.txt` 注入，修复 Charging Control 与 PowerShare 写入权限。 |
 | [硬件特性与稳定性增量补丁](patches/los24-hw-features-20261127) | 基于显示色彩模式增量包的 60 Hz SF 偏移、Aperture 辅助镜头、Charging Control / PowerShare / GloveMode / LiveDisplay（不含 DisplayModes）与线性马达 AIDL V2 服务、bcmdhd 发送超时收紧及 vendor 封包更新。 |

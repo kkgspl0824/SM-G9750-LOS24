@@ -1,0 +1,32 @@
+{
+  "name": "los24-speaker-20261222",
+  "manifest": "../../manifests/lineage24-telephony-20261222-pinned.xml",
+  "manifest_sha256": "9de34d070ea7a55b59d3f6e27a06621da11cf35fffb420f7616c9f903d3827ae",
+  "base_rom_sha256": "b8c6269d2b1af9f8d4771826efab97e009ee4dcfcdbcd7c07a85b84719f9e4e7",
+  "projects": {
+    "frameworks/av": {
+      "head": "a4cbc7eac824fcf845a8115d23b76807e94fa8d3",
+      "patch": "frameworks-av.patch",
+      "sha256": "eadb554d0691dcc8790b379b57032ccf2b9457497ffbf68963d187eb8d82c966",
+      "files": {
+        "services/audiopolicy/managerdefault/AudioPolicyManager.cpp": {
+          "before": "6ef2b99774d730f22880d8cbdff8932d4f5839ca8e79669090b651d30a7bc272",
+          "after": "fbf9b3681c1f55defd2416455f85842f89a8ae3ddbe2f3ea428049d1ddfc4c14"
+        }
+      }
+    }
+  },
+  "tests": {
+    "check-routing.py": "18135dc6de5e8e02d7310643c0dd97b3ea3934e95e7029005920cb672f164b91"
+  },
+  "artifacts": {
+    "epoch": 1797931695,
+    "sha256": {
+      "lineage-24.0-20261222-UNOFFICIAL-beyond2qlte.zip": "95c13df3f5e55614981e8d913024fd24583033fd73a1ff26e2910bcc7140ef5d",
+      "target-files.zip": "c17768dab640de2040564b43d5d9eaf5dac85794dc91887e5fc216a7ece61159",
+      "pinned.xml": "9de34d070ea7a55b59d3f6e27a06621da11cf35fffb420f7616c9f903d3827ae"
+    },
+    "audio_policy_sha256": "ee92d47d487031cf1340e0f88a26472ac06341ee1fe792ea89a5515a47f01ec6",
+    "device_tested": true
+  }
+}

@@ -1,0 +1,149 @@
+diff --git a/overlay-product/packages/apps/CarrierConfig/res/xml/vendor.xml b/overlay-product/packages/apps/CarrierConfig/res/xml/vendor.xml
+index 2dbb7c5694fc8f84d50804ffd744bedd6eaf852d..dcdefee9e5bc3d5bdf16059ac957328892875e96 100644
+--- a/overlay-product/packages/apps/CarrierConfig/res/xml/vendor.xml
++++ b/overlay-product/packages/apps/CarrierConfig/res/xml/vendor.xml
+@@ -1,9 +1,143 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <carrier_config_list>
+-    <carrier_config cid="1436" name="China Unicom">
++    <carrier_config cid="1436" mcc="460" name="China Unicom">
+         <boolean name="carrier_volte_available_bool" value="true"/>
+         <!-- Retained APN databases may lack the dedicated IMS entry. -->
+         <boolean name="use_default_ims_apn_when_absent_bool" value="true"/>
+         <boolean name="imsvoice.audio_evs_support_bool" value="false"/>
+     </carrier_config>
++    <carrier_config cid="1435" mcc="460" name="China Mobile">
++        <boolean name="carrier_volte_available_bool" value="true"/>
++        <boolean name="imsvoice.audio_evs_support_bool" value="false"/>
++    </carrier_config>
++    <carrier_config cid="2237" mcc="460" name="China Telecom">
++        <boolean name="carrier_volte_available_bool" value="true"/>
++        <boolean name="imsvoice.audio_evs_support_bool" value="false"/>
++    </carrier_config>
++    <!-- These home networks lack a carrier ID in the pinned provider database. -->
++    <carrier_config cid="-1" mcc="460" mnc="12" name="China Telecom">
++        <boolean name="carrier_volte_available_bool" value="true"/>
++        <boolean name="imsvoice.audio_evs_support_bool" value="false"/>
++    </carrier_config>
++    <carrier_config cid="-1" mcc="460" mnc="13" name="China Mobile">
++        <boolean name="carrier_volte_available_bool" value="true"/>
++        <boolean name="imsvoice.audio_evs_support_bool" value="false"/>
++    </carrier_config>
++    <carrier_config cid="-1" mcc="460" mnc="15" name="China Broadnet">
++        <boolean name="carrier_volte_available_bool" value="true"/>
++        <boolean name="imsvoice.audio_evs_support_bool" value="false"/>
++    </carrier_config>
++    <!-- Match both SIM carrier ID and home PLMN. Leave other SIMs to CarrierConfig. -->
++    <carrier_config cid="767" mcc="454" mnc="12" name="China Mobile HK">
++        <boolean name="carrier_volte_available_bool" value="true"/>
++        <boolean name="imsvoice.audio_evs_support_bool" value="false"/>
++    </carrier_config>
++    <carrier_config cid="767" mcc="454" mnc="13" name="China Mobile HK">
++        <boolean name="carrier_volte_available_bool" value="true"/>
++        <boolean name="imsvoice.audio_evs_support_bool" value="false"/>
++    </carrier_config>
++    <carrier_config cid="761" mcc="454" mnc="06" name="SmarTone">
++        <boolean name="carrier_volte_available_bool" value="true"/>
++        <boolean name="imsvoice.audio_evs_support_bool" value="false"/>
++    </carrier_config>
++    <carrier_config cid="761" mcc="454" mnc="15" name="SmarTone">
++        <boolean name="carrier_volte_available_bool" value="true"/>
++        <boolean name="imsvoice.audio_evs_support_bool" value="false"/>
++    </carrier_config>
++    <carrier_config cid="761" mcc="454" mnc="17" name="SmarTone">
++        <boolean name="carrier_volte_available_bool" value="true"/>
++        <boolean name="imsvoice.audio_evs_support_bool" value="false"/>
++    </carrier_config>
++    <carrier_config cid="1614" mcc="455" mnc="01" name="CTM">
++        <boolean name="carrier_volte_available_bool" value="true"/>
++        <boolean name="imsvoice.audio_evs_support_bool" value="false"/>
++    </carrier_config>
++    <carrier_config cid="1614" mcc="455" mnc="04" name="CTM">
++        <boolean name="carrier_volte_available_bool" value="true"/>
++        <boolean name="imsvoice.audio_evs_support_bool" value="false"/>
++    </carrier_config>
++    <carrier_config cid="1884" mcc="466" mnc="92" name="Chunghwa Telecom">
++        <boolean name="carrier_volte_available_bool" value="true"/>
++        <boolean name="imsvoice.audio_evs_support_bool" value="false"/>
++    </carrier_config>
++    <carrier_config cid="1881" mcc="466" mnc="01" name="Far EasTone">
++        <boolean name="carrier_volte_available_bool" value="true"/>
++        <boolean name="imsvoice.audio_evs_support_bool" value="false"/>
++    </carrier_config>
++    <carrier_config cid="1881" mcc="466" mnc="02" name="Far EasTone">
++        <boolean name="carrier_volte_available_bool" value="true"/>
++        <boolean name="imsvoice.audio_evs_support_bool" value="false"/>
++    </carrier_config>
++    <carrier_config cid="1881" mcc="466" mnc="03" name="Far EasTone">
++        <boolean name="carrier_volte_available_bool" value="true"/>
++        <boolean name="imsvoice.audio_evs_support_bool" value="false"/>
++    </carrier_config>
++    <carrier_config cid="2429" mcc="440" mnc="11" name="Rakuten Mobile">
++        <boolean name="carrier_volte_available_bool" value="true"/>
++        <boolean name="imsvoice.audio_evs_support_bool" value="false"/>
++    </carrier_config>
++    <carrier_config cid="1097" mcc="520" mnc="01" name="AIS">
++        <boolean name="carrier_volte_available_bool" value="true"/>
++        <boolean name="imsvoice.audio_evs_support_bool" value="false"/>
++    </carrier_config>
++    <carrier_config cid="1098" mcc="520" mnc="03" name="AIS">
++        <boolean name="carrier_volte_available_bool" value="true"/>
++        <boolean name="imsvoice.audio_evs_support_bool" value="false"/>
++    </carrier_config>
++    <carrier_config cid="31" mcc="525" mnc="02" name="Singtel">
++        <boolean name="carrier_volte_available_bool" value="true"/>
++        <boolean name="imsvoice.audio_evs_support_bool" value="false"/>
++    </carrier_config>
++    <carrier_config cid="1628" mcc="502" mnc="12" name="Maxis">
++        <boolean name="carrier_volte_available_bool" value="true"/>
++        <boolean name="imsvoice.audio_evs_support_bool" value="false"/>
++    </carrier_config>
++    <carrier_config cid="718" mcc="234" mnc="30" name="EE">
++        <boolean name="carrier_volte_available_bool" value="true"/>
++        <boolean name="imsvoice.audio_evs_support_bool" value="false"/>
++    </carrier_config>
++    <carrier_config cid="718" mcc="234" mnc="86" name="EE">
++        <boolean name="carrier_volte_available_bool" value="true"/>
++        <boolean name="imsvoice.audio_evs_support_bool" value="false"/>
++    </carrier_config>
++    <carrier_config cid="1505" mcc="234" mnc="20" name="Three UK">
++        <boolean name="carrier_volte_available_bool" value="true"/>
++        <boolean name="imsvoice.audio_evs_support_bool" value="false"/>
++    </carrier_config>
++    <carrier_config cid="1505" mcc="234" mnc="94" name="Three UK">
++        <boolean name="carrier_volte_available_bool" value="true"/>
++        <boolean name="imsvoice.audio_evs_support_bool" value="false"/>
++    </carrier_config>
++    <carrier_config cid="1505" mcc="235" mnc="94" name="Three UK">
++        <boolean name="carrier_volte_available_bool" value="true"/>
++        <boolean name="imsvoice.audio_evs_support_bool" value="false"/>
++    </carrier_config>
++    <carrier_config cid="2395" mcc="262" mnc="01" name="Telekom DE">
++        <boolean name="carrier_volte_available_bool" value="true"/>
++        <boolean name="imsvoice.audio_evs_support_bool" value="false"/>
++    </carrier_config>
++    <carrier_config cid="2395" mcc="262" mnc="06" name="Telekom DE">
++        <boolean name="carrier_volte_available_bool" value="true"/>
++        <boolean name="imsvoice.audio_evs_support_bool" value="false"/>
++    </carrier_config>
++    <carrier_config cid="2397" mcc="262" mnc="02" name="Vodafone DE">
++        <boolean name="carrier_volte_available_bool" value="true"/>
++        <boolean name="imsvoice.audio_evs_support_bool" value="false"/>
++    </carrier_config>
++    <carrier_config cid="1345" mcc="505" mnc="01" name="Telstra">
++        <boolean name="carrier_volte_available_bool" value="true"/>
++        <boolean name="imsvoice.audio_evs_support_bool" value="false"/>
++    </carrier_config>
++    <carrier_config cid="1345" mcc="505" mnc="39" name="Telstra">
++        <boolean name="carrier_volte_available_bool" value="true"/>
++        <boolean name="imsvoice.audio_evs_support_bool" value="false"/>
++    </carrier_config>
++    <carrier_config cid="1345" mcc="505" mnc="71" name="Telstra">
++        <boolean name="carrier_volte_available_bool" value="true"/>
++        <boolean name="imsvoice.audio_evs_support_bool" value="false"/>
++    </carrier_config>
++    <carrier_config cid="1345" mcc="505" mnc="72" name="Telstra">
++        <boolean name="carrier_volte_available_bool" value="true"/>
++        <boolean name="imsvoice.audio_evs_support_bool" value="false"/>
++    </carrier_config>
+ </carrier_config_list>

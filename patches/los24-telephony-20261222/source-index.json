@@ -1,0 +1,63 @@
+{
+  "name": "los24-telephony-20261222",
+  "target": "SM-G9750 / beyond2qlte",
+  "base_patch_set": "patches/los24-kernel-net-opt-20261202",
+  "manifest": "manifests/lineage24-kk-build-20261126-pinned.xml",
+  "manifest_sha256": "2be3e7c506c9344d46570ae9c7127771b0c0cc26ca880e29edb4761d52730f96",
+  "projects": {
+    "device/samsung/beyond2qlte": {
+      "head": "9d9e90df1a11b7ca72f76c6553cc5eb5558c8549",
+      "patch": "device-samsung-beyond2qlte.patch",
+      "sha256": "ee5a6c3a5effa957d9329c821f13080c95ced741f240969301879a59ab6805bc",
+      "files": {
+        "BoardConfig.mk": {
+          "before": "8b7b4c4ec27d0c0d73e8157aa3c2f0f4ef296d4f7342255e31fdd17ce5e1de9c",
+          "after": "5c44952cbf260caa942047e88a87a46a948b4fcd696fb2e2e8d30ae0cac86274"
+        },
+        "device.mk": {
+          "before": "350626f86f1ba4ecc479315c418e910c79600817f748617595a3744d764c983f",
+          "after": "75465a275e0c887d9e872077aa205a42033bd6361da4fe4730b5d7f8b65de46f"
+        },
+        "overlay-product/frameworks/base/core/res/res/values/config.xml": {
+          "before": "d470fbb22163229ad2344892d05c78ee73e1f3c87061850493ed3eb34a1384d6",
+          "after": "1813820ab23d63011092fa13dc4dac393ef9c0b655ef95f9ed40009f7851ee1b"
+        },
+        "overlay-product/packages/apps/CarrierConfig/res/xml/vendor.xml": {
+          "before": null,
+          "after": "577d2a28e0295b5824c75c4a730d24f770f80fc37f00c85aa6cf0b96e6a562c4"
+        },
+        "overlay-product/packages/services/Telephony/res/values/config.xml": {
+          "before": null,
+          "after": "f0d3ffe1dc6d43a69988721878dea1e58590b308bd66d3e67c58ac115e98da27"
+        }
+      }
+    },
+    "frameworks/opt/telephony": {
+      "head": "3e3411c08a55b32f42dd5d7cbcd10bc33c12f705",
+      "patch": "frameworks-opt-telephony.patch",
+      "sha256": "bc7e0739199b617b9864030f5e90d9b66f3d9d15917079c929a5040b9e84b99c",
+      "files": {
+        "src/java/com/android/internal/telephony/LteSignalFallback.java": {
+          "before": null,
+          "after": "53dfd4db106dc2020b99bcd4fc09d1695566f23f5e2f66e5235cbed09c3ad8f7"
+        },
+        "src/java/com/android/internal/telephony/SignalStrengthController.java": {
+          "before": "678022d3e775ac18983fd44a2fe5614fcd58ab03712a05ad2211833daef773ba",
+          "after": "041e5bfbc7876a6717e9069951568bea91e5aa1be9838e53c19451308b9271d7"
+        }
+      }
+    }
+  },
+  "inputs": {
+    "hardware/lineage/generic-ims": "12db0c061efb08f9ea477a71d5d866c80771150f",
+    "packages/modules/ImsStack": "1e3981c23117d75d5ad304b32bb030327ad33eaa",
+    "packages/modules/ImsMedia": "aa3e6c5f070238cae1ec05d9997e6ac021a1e22e",
+    "packages/services/Telephony": "2d0e6fb0059b8c1cab748f6f04453c9955a14fe3",
+    "packages/apps/CarrierConfig": "c9f82c3de8293731d4230758dc258916c12335a6",
+    "frameworks/base": "7d9b4820ef6ac0d72dfd1616094f53b18726e7fe"
+  },
+  "tests": {
+    "tests/LteSignalFallbackTest.java": "83d16488e601e34ad5d6bd5b511e89e1616835f639963de25c78bd09d67cf62d",
+    "tests/UnicomConfigTest.java": "bcc612b8faa7e19cab383faba1aa7b99777e59b99073f530bcbd24c652307ac9"
+  }
+}

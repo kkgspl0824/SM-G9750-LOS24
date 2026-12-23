@@ -9,6 +9,7 @@
 !/manifests/lineage24-runtimefix8-pinned.xml
 !/manifests/lineage24-runtimefix8-nfc-pinned.xml
 !/manifests/lineage24-kk-build-20261126-pinned.xml
+!/manifests/lineage24-telephony-20261222-pinned.xml
 
 !/patches/
 /patches/*
@@ -21,6 +22,10 @@
 !/patches/los24-hw-features-20261127/
 !/patches/los24-hw-features-sefix-20261130/
 !/patches/los24-kernel-net-opt-20261202/
+!/patches/los24-telephony-20261222/
+!/patches/los24-carriers-20261222/
+!/patches/los24-upstream-20261222/
+!/patches/los24-speaker-20261222/
 
 !/source/
 

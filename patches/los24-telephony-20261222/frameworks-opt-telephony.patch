@@ -1,0 +1,223 @@
+diff --git a/src/java/com/android/internal/telephony/LteSignalFallback.java b/src/java/com/android/internal/telephony/LteSignalFallback.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..b33f34f4d80e8c11b7cb10db92f8fe6b515bce97
+--- /dev/null
++++ b/src/java/com/android/internal/telephony/LteSignalFallback.java
+@@ -0,0 +1,152 @@
++// SPDX-License-Identifier: Apache-2.0
++package com.android.internal.telephony;
++
++import android.os.AsyncResult;
++import android.os.Handler;
++import android.os.Message;
++import android.os.SystemClock;
++import android.telephony.AccessNetworkConstants;
++import android.telephony.CellIdentityLte;
++import android.telephony.CellInfo;
++import android.telephony.CellInfoLte;
++import android.telephony.CellSignalStrengthCdma;
++import android.telephony.CellSignalStrengthGsm;
++import android.telephony.CellSignalStrengthLte;
++import android.telephony.CellSignalStrengthNr;
++import android.telephony.CellSignalStrengthTdscdma;
++import android.telephony.CellSignalStrengthWcdma;
++import android.telephony.NetworkRegistrationInfo;
++import android.telephony.ServiceState;
++import android.telephony.SignalStrength;
++import android.telephony.SubscriptionManager;
++
++import java.util.List;
++import java.util.Objects;
++import java.util.function.Consumer;
++
++/** HXE1 sometimes reports only CellInfo after PS attaches without CS. Runs on the phone looper. */
++final class LteSignalFallback extends Handler {
++    private static final int SCREEN = 1;
++    private static final int CELLS = 2;
++    private static final long REFRESH_MS = 20_000;
++
++    private final Phone mPhone;
++    private final Consumer<SignalStrength> mPublish;
++    private final Runnable mRefresh = this::refresh;
++    private DeviceStateMonitor mMonitor;
++    private String mCellId;
++    private int mSubId = SubscriptionManager.INVALID_SUBSCRIPTION_ID;
++    private int mGeneration;
++    private boolean mScreenOn;
++    private boolean mUsingCellInfo;
++    private boolean mRadioValid;
++
++    LteSignalFallback(Phone phone, Consumer<SignalStrength> publish) {
++        super(phone.getLooper());
++        mPhone = phone;
++        mPublish = publish;
++    }
++
++    private static String servingCell(ServiceState state) {
++        NetworkRegistrationInfo ps = state.getNetworkRegistrationInfo(
++                NetworkRegistrationInfo.DOMAIN_PS, AccessNetworkConstants.TRANSPORT_TYPE_WWAN);
++        if (ps == null || !ps.isNetworkRegistered()
++                || !(ps.getCellIdentity() instanceof CellIdentityLte)) return null;
++        return ps.getCellIdentity().getGlobalCellId();
++    }
++
++    void onServiceStateChanged(ServiceState state) {
++        // GsmCdmaPhone constructs DeviceStateMonitor after SignalStrengthController.
++        if (mMonitor == null && mPhone.getDeviceStateMonitor() != null) {
++            mMonitor = mPhone.getDeviceStateMonitor();
++            mMonitor.registerForScreenStateChanged(this, SCREEN, null);
++        }
++        int subId = mPhone.getSubId();
++        String cell = SubscriptionManager.isValidSubscriptionId(subId) ? servingCell(state) : null;
++        if (subId == mSubId && Objects.equals(cell, mCellId)) return;
++        if (SubscriptionManager.isValidSubscriptionId(mSubId) && subId != mSubId) {
++            mRadioValid = false;
++        }
++        mSubId = subId;
++        mCellId = cell;
++        mGeneration++;
++        removeCallbacks(mRefresh);
++        clearFallback();
++        if (cell != null && !mRadioValid) {
++            mPhone.getSignalStrengthController().getSignalStrengthFromCi();
++            postDelayed(mRefresh, 1000);
++        }
++    }
++
++    /** Give real modem readings precedence, even at level zero. */
++    boolean acceptRadioSignal(SignalStrength signal) {
++        mRadioValid = !signal.getCellSignalStrengths().isEmpty();
++        if (mRadioValid) {
++            mGeneration++;
++            removeCallbacks(mRefresh);
++            mUsingCellInfo = false;
++        } else if (mCellId != null && mScreenOn && !hasCallbacks(mRefresh)) {
++            post(mRefresh);
++        }
++        return !mUsingCellInfo;
++    }
++
++    private void refresh() {
++        if (mCellId == null || mRadioValid) return;
++        mPhone.requestCellInfoUpdate(null, obtainMessage(CELLS, mGeneration, mSubId));
++        if (mScreenOn) postDelayed(mRefresh, REFRESH_MS);
++    }
++
++    @Override
++    public void handleMessage(Message msg) {
++        AsyncResult ar = (AsyncResult) msg.obj;
++        if (msg.what == SCREEN) {
++            mScreenOn = Boolean.TRUE.equals(ar.result);
++            removeCallbacks(mRefresh);
++            if (mScreenOn) refresh();
++            return;
++        }
++        if (msg.what != CELLS || msg.arg1 != mGeneration || msg.arg2 != mPhone.getSubId()
++                || mRadioValid || mCellId == null
++                || !mCellId.equals(servingCell(mPhone.getServiceState()))) return;
++        if (ar.exception == null && ar.result instanceof List<?>) {
++            for (Object item : (List<?>) ar.result) {
++                if (!(item instanceof CellInfoLte)) continue;
++                CellInfoLte cell = (CellInfoLte) item;
++                long age = SystemClock.elapsedRealtime() - cell.getTimestampMillis();
++                CellSignalStrengthLte lte = cell.getCellSignalStrength();
++                if (!cell.isRegistered() || !mCellId.equals(cell.getCellIdentity().getGlobalCellId())
++                        || age < 0 || age > REFRESH_MS || lte.getRsrp() == CellInfo.UNAVAILABLE) {
++                    continue;
++                }
++                mUsingCellInfo = true;
++                mPublish.accept(new SignalStrength(new CellSignalStrengthCdma(),
++                        new CellSignalStrengthGsm(), new CellSignalStrengthWcdma(),
++                        new CellSignalStrengthTdscdma(), lte.copy(), new CellSignalStrengthNr()));
++                return;
++            }
++        }
++        clearFallback();
++    }
++
++    private void clearFallback() {
++        if (mUsingCellInfo) {
++            mUsingCellInfo = false;
++            mPublish.accept(new SignalStrength());
++        }
++    }
++
++    void reset() {
++        mGeneration++;
++        mCellId = null;
++        mUsingCellInfo = false;
++        mRadioValid = false;
++        removeCallbacks(mRefresh);
++    }
++
++    void dispose() {
++        if (mMonitor != null) mMonitor.unregisterForScreenStateChanged(this);
++        reset();
++        removeCallbacksAndMessages(null);
++    }
++}
+diff --git a/src/java/com/android/internal/telephony/SignalStrengthController.java b/src/java/com/android/internal/telephony/SignalStrengthController.java
+index c065159448ae72583ea16985f893263eb43cefef..47141457cc20a334646bb3fa5d610c4c39abf97f 100644
+--- a/src/java/com/android/internal/telephony/SignalStrengthController.java
++++ b/src/java/com/android/internal/telephony/SignalStrengthController.java
+@@ -29,6 +29,7 @@ import android.os.PersistableBundle;
+ import android.os.Registrant;
+ import android.os.RegistrantList;
+ import android.os.RemoteException;
++import android.os.SystemProperties;
+ import android.telephony.AccessNetworkConstants;
+ import android.telephony.AnomalyReporter;
+ import android.telephony.CarrierConfigManager;
+@@ -155,10 +156,13 @@ public class SignalStrengthController extends Handler {
+     private final AtomicBoolean mNTNConnected = new AtomicBoolean(false);
+ 
+     private final String mLogTag;
++    @Nullable private final LteSignalFallback mLteFallback;
+ 
+     public SignalStrengthController(@NonNull Phone phone) {
+         mPhone = phone;
+         mCi = mPhone.mCi;
++        mLteFallback = "beyond2qlte".equals(SystemProperties.get("ro.product.system.device"))
++                ? new LteSignalFallback(phone, this::updateSignalStrength) : null;
+         mLogTag = TAG + "-" + mPhone.getPhoneId();
+ 
+         mCi.registerForRilConnected(this, EVENT_RIL_CONNECTED, null);
+@@ -301,6 +305,11 @@ public class SignalStrengthController extends Handler {
+ 
+     void dispose() {
+         mCi.unSetOnSignalStrengthUpdate(this);
++        if (mLteFallback != null) {
++            mPhone.unregisterForServiceStateChanged(this);
++            removeMessages(EVENT_SERVICE_STATE_CHANGED);
++            mLteFallback.dispose();
++        }
+     }
+ 
+     /**
+@@ -329,7 +338,9 @@ public class SignalStrengthController extends Handler {
+             loge("onSignalStrengthResult() Exception from RIL : " + ar.exception);
+             signalStrength = new SignalStrength();
+         }
+-        updateSignalStrength(signalStrength);
++        if (mLteFallback == null || mLteFallback.acceptRadioSignal(signalStrength)) {
++            updateSignalStrength(signalStrength);
++        }
+     }
+ 
+     /**
+@@ -777,6 +788,7 @@ public class SignalStrengthController extends Handler {
+     }
+ 
+     void setSignalStrengthDefaultValues() {
++        if (mLteFallback != null) mLteFallback.reset();
+         mSignalStrength = maybeOverrideSignalStrengthForTest(new SignalStrength());
+         mSignalStrengthUpdatedTime = System.currentTimeMillis();
+     }
+@@ -1369,6 +1381,7 @@ public class SignalStrengthController extends Handler {
+     }
+ 
+     private void onServiceStateChanged(ServiceState state) {
++        if (mLteFallback != null) mLteFallback.onServiceStateChanged(state);
+         if (state.getState() != ServiceState.STATE_IN_SERVICE) {
+             mNTNConnected.set(false);
+             return;

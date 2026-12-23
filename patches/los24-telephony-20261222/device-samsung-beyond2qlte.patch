@@ -1,0 +1,71 @@
+diff --git a/BoardConfig.mk b/BoardConfig.mk
+index 9036023af05da07b6c6aac6f1fe2213663324d9e..b553063bb03012ee5bdf8d4a504682da2891b381 100644
+--- a/BoardConfig.mk
++++ b/BoardConfig.mk
+@@ -46,6 +46,7 @@ TARGET_VENDOR_PROP += $(DEVICE_PATH)/vendor.prop
+ 
+ # HXE1 EFS rules apply only to this product.
+ SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/system_ext
++SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += hardware/lineage/generic-ims/sepolicy/system_ext/private
+ BOARD_VENDOR_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/vendor
+ 
+ # This 4.14 vendor still allocates secure buffers through /dev/ion.
+diff --git a/device.mk b/device.mk
+index a330f56e9fb8ff68f7c5a51a2d2cee160df0713f..789ab83beda360f0f3bbaf891b99fa78758d3874 100644
+--- a/device.mk
++++ b/device.mk
+@@ -102,6 +102,11 @@ PRODUCT_COPY_FILES += \
+ # Route the two RIL wakelock consumers to the platform AIDL implementation.
+ PRODUCT_PACKAGES += libpower_beyondq
+ 
++# The HXE1 vendor image already declares telephony.ims. Keep the cellular
++# stack and its overlays on system_ext/product, outside the frozen vendor.
++PRODUCT_PACKAGES += ImsStack
++$(call inherit-product, packages/modules/ImsMedia/imsmedia.mk)
++
+ # Preserve user control while granting the installed Google system service LAN discovery.
+ PRODUCT_COPY_FILES += \
+     $(DEVICE_PATH)/configs/default-permissions-smg9750-gms-local-network.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/default-permissions/default-permissions-smg9750-gms-local-network.xml
+diff --git a/overlay-product/frameworks/base/core/res/res/values/config.xml b/overlay-product/frameworks/base/core/res/res/values/config.xml
+index 84c0d637a4c3dd0c0cc2bd91b500541fd70ff142..4c9efd765ceebeff936d5aa8f0c6aa28ba1e7b44 100644
+--- a/overlay-product/frameworks/base/core/res/res/values/config.xml
++++ b/overlay-product/frameworks/base/core/res/res/values/config.xml
+@@ -1,5 +1,13 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
++    <!-- Use the Android IMS media path with Samsung's legacy audio HAL. -->
++    <bool name="config_device_volte_available">true</bool>
++    <bool name="config_use_voip_mode_for_ims">true</bool>
++    <string-array name="config_serviceStateLocationAllowedPackages">
++        <item>com.android.phone</item>
++        <item>com.android.imsstack</item>
++    </string-array>
++
+     <!-- Available ColorDisplayManager.COLOR_MODE_xxx modes backed by factory QDCM calibration:
+          0 = Natural (sRGB / Display P3 managed)
+          1 = Boosted (1.1x saturation managed)
+diff --git a/overlay-product/packages/apps/CarrierConfig/res/xml/vendor.xml b/overlay-product/packages/apps/CarrierConfig/res/xml/vendor.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..2dbb7c5694fc8f84d50804ffd744bedd6eaf852d
+--- /dev/null
++++ b/overlay-product/packages/apps/CarrierConfig/res/xml/vendor.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<carrier_config_list>
++    <carrier_config cid="1436" name="China Unicom">
++        <boolean name="carrier_volte_available_bool" value="true"/>
++        <!-- Retained APN databases may lack the dedicated IMS entry. -->
++        <boolean name="use_default_ims_apn_when_absent_bool" value="true"/>
++        <boolean name="imsvoice.audio_evs_support_bool" value="false"/>
++    </carrier_config>
++</carrier_config_list>
+diff --git a/overlay-product/packages/services/Telephony/res/values/config.xml b/overlay-product/packages/services/Telephony/res/values/config.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..27226bb30ec99328a86a54daa06df6e9c14d98e0
+--- /dev/null
++++ b/overlay-product/packages/services/Telephony/res/values/config.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="config_ims_mmtel_package" translatable="false">com.android.imsstack</string>
++</resources>

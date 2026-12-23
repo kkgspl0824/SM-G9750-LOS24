@@ -1,0 +1,31 @@
+diff --git a/services/audiopolicy/managerdefault/AudioPolicyManager.cpp b/services/audiopolicy/managerdefault/AudioPolicyManager.cpp
+index 8a2af1d47d6c8de8c2290a712c81bb3f4393d7b9..95b8e8276e80242050ad22820e482463e1165d07 100644
+--- a/services/audiopolicy/managerdefault/AudioPolicyManager.cpp
++++ b/services/audiopolicy/managerdefault/AudioPolicyManager.cpp
+@@ -46,6 +46,7 @@
+ #include <com_android_media_audio.h>
+ #include <com_android_media_audioserver.h>
+ #include <cutils/bitops.h>
++#include <cutils/properties.h>
+ #include <error/expected_utils.h>
+ #include <media/AudioParameter.h>
+ #include <policy.h>
+@@ -4780,6 +4781,18 @@ status_t AudioPolicyManager::setDevicesRoleForStrategy(product_strategy_t strate
+         if (strategy == mCommunnicationStrategy) {
+             forceVolumeReeval = true;
+             delayMs = TOUCH_SOUND_FIXED_DELAY_MS;
++            // Samsung's VoIP HAL samples the current output when it applies the capture patch.
++            char product[PROPERTY_VALUE_MAX];
++            if (role == DEVICE_ROLE_PREFERRED && devices.size() == 1 &&
++                    (devices.front().mType == AUDIO_DEVICE_OUT_EARPIECE ||
++                     devices.front().mType == AUDIO_DEVICE_OUT_SPEAKER) &&
++                    mEngine->getPhoneState() == AUDIO_MODE_IN_COMMUNICATION &&
++                    property_get("ro.product.system.device", product, "") > 0 &&
++                    strcmp(product, "beyond2qlte") == 0) {
++                updateCallAndOutputRouting(forceVolumeReeval, delayMs);
++                updateInputRouting();
++                return NO_ERROR;
++            }
+             updateInputRouting();
+         }
+         updateCallAndOutputRouting(forceVolumeReeval, delayMs);

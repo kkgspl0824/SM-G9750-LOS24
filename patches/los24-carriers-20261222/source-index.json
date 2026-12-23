@@ -1,0 +1,34 @@
+{
+  "name": "los24-carriers-20261222",
+  "target": "SM-G9750 / beyond2qlte",
+  "base_patch_set": "patches/los24-telephony-20261222",
+  "base_index_sha256": "98415a30c92861981728c6f0e89fa923173892e80800467999f5ba1a9bdc81bb",
+  "manifest": "manifests/lineage24-kk-build-20261126-pinned.xml",
+  "manifest_sha256": "2be3e7c506c9344d46570ae9c7127771b0c0cc26ca880e29edb4761d52730f96",
+  "projects": {
+    "device/samsung/beyond2qlte": {
+      "head": "9d9e90df1a11b7ca72f76c6553cc5eb5558c8549",
+      "patch": "device-samsung-beyond2qlte.patch",
+      "sha256": "0f46ff6517a040dc3a720ad3d1546eebd1fbfd0f94381f5e52d7dd6d7aff5eec",
+      "files": {
+        "overlay-product/packages/apps/CarrierConfig/res/xml/vendor.xml": {
+          "before": "577d2a28e0295b5824c75c4a730d24f770f80fc37f00c85aa6cf0b96e6a562c4",
+          "after": "b7f53a1025b46c5982555b71a18c055602f76d5e7fc9c723c6ad43736dd16967"
+        }
+      }
+    }
+  },
+  "inputs": {
+    "hardware/lineage/generic-ims": "12db0c061efb08f9ea477a71d5d866c80771150f",
+    "packages/apps/CarrierConfig": "c9f82c3de8293731d4230758dc258916c12335a6",
+    "packages/providers/TelephonyProvider": "2920c39ec8af09d2ca35e983f4ef85bda27d3bf2",
+    "vendor/apn": "2842825e44b5ad6e247467bd7a16c1d8bf80407f",
+    "build/make": "90d006387398ae6899145e6531a304500cfa0f70"
+  },
+  "carrier_list_sha256": "989eb8cc9fbbfe5104a86482422579b4a959b175f4866f162f9d2828e020a22e",
+  "carrier_settings_list_sha256": "a92f562b294111c8a0c99a8fd868c7b7097073569514557cb3453537aae1548d",
+  "apns_conf_sha256": "ad7245900f52eaec4664d4fca8010da40e60f1795ed35d7297dfe0f835807717",
+  "tests": {
+    "tests/CommonCarrierConfigTest.java": "df93b8887aff73670bf89c9634e014fd5f712c93ff8127fbf4122e1da17deca9"
+  }
+}
