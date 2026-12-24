@@ -1,0 +1,40 @@
+diff --git a/services/surfaceflinger/Scheduler/Scheduler.cpp b/services/surfaceflinger/Scheduler/Scheduler.cpp
+index d53c93d3768244231c8976b18e21ef83b265b37d..941d47023441107fe6bb1ea39f4e441b60936bb5 100644
+--- a/services/surfaceflinger/Scheduler/Scheduler.cpp
++++ b/services/surfaceflinger/Scheduler/Scheduler.cpp
+@@ -1122,10 +1122,33 @@ void Scheduler::resetAllIdleTimers() {
+ }
+
+ void Scheduler::onTouchHint() {
+-    if (mTouchTimer) {
++    if (!mTouchTimer) return;
++
++    // Keep the stock timer at startup and on devices with a different display policy.
++    static const bool kBeyond2qScroll =
++            base::GetProperty("ro.product.vendor.model", "") == "SM-G9750" &&
++            base::GetProperty("ro.product.vendor.device", "") == "beyond2q" &&
++            base::GetProperty("ro.board.platform", "") == "msmnile" &&
++            sysprop::enable_frame_rate_override(true) && sysprop::set_touch_timer_ms(200) == 200;
++    const bool extend = kBeyond2qScroll && base::GetBoolProperty("debug.beyondq.scroll", true);
++
++    RefreshRateSelectorPtr selector;
++    {
++        std::scoped_lock lock(mDisplayLock);
++        const auto display = pacesetterDisplayLocked();
++        if (!display) return;
++
++        const auto& leader = display->get();
++        selector = leader.selectorPtr;
++        if (kBeyond2qScroll) {
++            // Let a fling outlast short gaps between touch hints and video layer votes.
++            const bool interactive = leader.connectionType == ui::DisplayConnectionType::Internal &&
++                    leader.powerMode == hal::PowerMode::ON;
++            mTouchTimer->setInterval(std::chrono::milliseconds(extend && interactive ? 800 : 200));
++        }
+         mTouchTimer->reset();
+-        pacesetterSelectorPtr()->resetKernelIdleTimer();
+     }
++    selector->resetKernelIdleTimer();
+ }
+
+ bool Scheduler::setDisplayPowerMode(PhysicalDisplayId id, hal::PowerMode powerMode) {

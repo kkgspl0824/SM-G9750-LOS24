@@ -43,6 +43,7 @@
 | 6 | 可选叠加[运行态第一阶段优化](patches/los24-runtime-opt-20261223/)（复现上表 `1797931695` 成品时停在第 5 步）：解包三星 `IRadio 1.4` 位打包的双栈/IMS MTU 并补齐空卡槽判空，静默 `keystore2` 回收旧版 Keymaster 4.0 密钥时的 `UNIMPLEMENTED` 报错，启用 `persist.vendor.delta_time.enable=true` 恢复冷启动时钟。已通过离线重放与单测，待整编与实机验收。 |
 | 7 | 可选叠加[第二阶段日志降噪](patches/los24-log-noise-opt-20261224/)：将 4.14 内核 `msm_watchdog` 正常喂狗、`max77705-muic` 无故障轮询与 `qbt2000` 10 秒调试定时器降为 `pr_debug`，并将 `libdmabufinfo` 在 4.14 上探测缺失 dmabuf BPF/sysfs 节点的报错收敛为每进程首次 `INFO`。已通过离线重放与 C/C++ 编译单测，待整编与实机验收。 |
 | 8 | 可选叠加[第三阶段触控与启动提频](patches/los24-boost-opt-20261224/)，空闲核优先、触控和启动分别可开关。同步应用 vendor 构建清单与封包补丁。已通过主机离线测试，待整编和实机验收。 |
+| 9 | 可选叠加[第四阶段滑动帧率保护](patches/los24-scroll-opt-20261224/)，将亮屏触控窗口从 200 ms 延至 800 ms，独立开关。已通过主机离线测试，待整编和实机验收。 |
 
 [source/](source/) 保留部分源码快照。[rebuild/](rebuild/) 中公开的工具对应历史版本。仅核对本次替换的两份三星补丁时，可在仓库根目录运行 `(cd patches/los24-upstream-20261222 && sha256sum -c SHA256SUMS)`。
 

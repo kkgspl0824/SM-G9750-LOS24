@@ -1,0 +1,34 @@
+{
+  "name": "los24-scroll-opt-20261224",
+  "target": "SM-G9750 / beyond2qlte",
+  "base_patch_set": "patches/los24-boost-opt-20261224",
+  "base_rom_sha256": "95c13df3f5e55614981e8d913024fd24583033fd73a1ff26e2910bcc7140ef5d",
+  "manifest": "../../manifests/lineage24-telephony-20261222-pinned.xml",
+  "manifest_sha256": "9de34d070ea7a55b59d3f6e27a06621da11cf35fffb420f7616c9f903d3827ae",
+  "projects": {
+    "frameworks/native": {
+      "head": "2366c0f273df2d37a667e96c1c267d3459bf4568",
+      "patch": "frameworks-native.patch",
+      "sha256": "5a5d49ae2c8767239e802e0b728c31478a3235eda0862da42fe19a991921e991",
+      "files": {
+        "services/surfaceflinger/Scheduler/Scheduler.cpp": {
+          "before": "3b5ff2080300b3731ef6bbbf2b56dba40352457e1244801a60efd356834416bd",
+          "after": "0f935cddaafe982e8560f20582ef108f3ceab092694510481f774a94b3f1a038"
+        }
+      },
+      "dependencies": {
+        "services/surfaceflinger/Clock.h": "45fe63fd9d0ed52355d5a7f2b477394f32fdd37988758b4dd5414fe206d4f49b",
+        "services/surfaceflinger/Scheduler/OneShotTimer.cpp": "2b255df7042417d90d2cd1e1f157a0b4f792212ae685faf9e2a3b1e6de49cdfb",
+        "services/surfaceflinger/Scheduler/OneShotTimer.h": "030a3ee69fa1097080cb165e0224e4c7207bc355a6cc9e6db06ca50587a772a4",
+        "services/surfaceflinger/Scheduler/Scheduler.h": "3b2cbba98a8b8c81662a75bcf7f3c0751b2c12c44886d65225d04bf25f1fc829",
+        "services/surfaceflinger/Scheduler/RefreshRateSelector.cpp": "26bf9865ecd5ebc62fe4bcc75afeeb2de1248eed878297dcc3f8b7b0fccdc863",
+        "services/surfaceflinger/SurfaceFlinger.cpp": "2229ffc74d3baa34eead6ef4ba1a96569f33390511fc1b088180ee879a0ea46e"
+      }
+    }
+  },
+  "tests": {
+    "tests/Scheduler.cpp.in": "c9e0ad24a8ff9db9fdcca8ef057fb0804287827b52f44e041427b82d292dcbaa",
+    "tests/check-phase4.py": "28d87a387e371323a2058b77c31f42fb8dd11ee933f7beab0cac8b1808968069",
+    "tests/host.cpp": "a4db835930ccb2ce75d2c1cd54ce5d802c337741e7ec26e66bd5c6879acce47f"
+  }
+}
