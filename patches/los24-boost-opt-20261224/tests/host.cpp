@@ -24,6 +24,8 @@ static std::mutex guard;
 static std::condition_variable event;
 static std::vector<int> requests;
 static bool stall, fail;
+static int grantDelay;
+static bool reuseHandle;
 extern "C" int acquire(int handle, int ms, int* args, int count) {
     std::unique_lock lock(guard);
     assert(handle == 0 && count == 6);
@@ -35,7 +37,9 @@ extern "C" int acquire(int handle, int ms, int* args, int count) {
     requests.push_back(ms);
     event.notify_all();
     event.wait(lock, [] { return !stall; });
-    return fail ? -1 : (launch ? 22 : 11);
+    now += grantDelay;
+    grantDelay = 0;
+    return fail ? -1 : (launch && !reuseHandle ? 22 : 11);
 }
 extern "C" int release(int handle) {
     std::lock_guard lock(guard);
@@ -145,6 +149,40 @@ static void policyTests() {
         p.interaction(0, 1530);
         p.mode(Mode::LAUNCH, true, 1530);
         assert(p.touch && p.launch);
+    }
+}
+
+static void delayedGrants() {
+    for (bool launch : {false, true}) {
+        const int duration = launch ? 1000 : 100;
+        const int handle = launch ? 22 : 11;
+        for (int delay : {0, 1, 10, 80, duration - 1, duration, duration + 1}) {
+            for (int after : {0, 1, delay}) {
+                {
+                    Boosts boosts;
+                    boosts.mode(Mode::INTERACTIVE, true);
+                    grantDelay = delay;
+                    if (launch) boosts.mode(Mode::LAUNCH, true);
+                    else boosts.interaction(0);
+                    if (delay >= duration) {
+                        expect({duration, -handle});
+                        continue;
+                    }
+                    expect({duration});
+                    // Finish an independent request before advancing the fake clock.
+                    if (launch) boosts.interaction(0);
+                    else boosts.mode(Mode::LAUNCH, true);
+                    expect({launch ? 100 : 1000});
+                    if (launch) boosts.interaction(-1);
+                    else boosts.mode(Mode::LAUNCH, false);
+                    expect({launch ? -11 : -22});
+                    now += duration - delay + after;
+                    boosts.mode(Mode::INTERACTIVE, false);
+                }
+                if (after < delay) expect({-handle});
+                else expect({});
+            }
+        }
     }
 }
 
@@ -264,4 +302,17 @@ int main(int argc, char**) {
         expect({80});  // expired handle was not reused or released
     }
     expect({-11});  // orderly shutdown
+    delayedGrants();
+    // The next grant reuses the touch ID. Only its newest owner may release it.
+    reuseHandle = true;
+    {
+        Boosts boosts;
+        boosts.mode(Mode::INTERACTIVE, true);
+        boosts.interaction(0);
+        expect({100});
+        boosts.mode(Mode::LAUNCH, true);
+        expect({1000});
+    }
+    expect({-11});
+    reuseHandle = false;
 }

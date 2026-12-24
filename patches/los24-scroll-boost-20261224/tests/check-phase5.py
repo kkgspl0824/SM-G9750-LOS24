@@ -45,9 +45,7 @@ def main():
         shutil.copy2(tools / finalizer.name, finalizer)
         shutil.copyfile(hw / "vendor-files.txt", stage / "vendor-files.txt")
         phase3.apply(stage, hw / "finalize-target-files.patch")
-        finalizer.chmod(0o644)
         phase3.apply(stage, PATCH.parent / "los24-runtime-opt-20261223/finalize-target-files.patch")
-        finalizer.chmod(0o755)
         phase3.replay(device, phase3.SPEC["projects"][PROJECT])
         phase3.replay(stage, phase3.SPEC["packaging"])
         power = device / "aidl/power"

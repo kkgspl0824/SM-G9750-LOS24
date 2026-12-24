@@ -46,6 +46,12 @@
 !/rebuild/SM-G9750-LOS24-runtimefix8-nfc-rebuildfix2-20261113/
 /rebuild/SM-G9750-LOS24-runtimefix8-nfc-rebuildfix2-20261113/*
 !/rebuild/SM-G9750-LOS24-runtimefix8-nfc-rebuildfix2-20261113/tools/
+!/rebuild/SM-G9750-LOS24-phase5-20261224/
+/rebuild/SM-G9750-LOS24-phase5-20261224/*
+!/rebuild/SM-G9750-LOS24-phase5-20261224/README.md
+!/rebuild/SM-G9750-LOS24-phase5-20261224/SHA256SUMS
+!/rebuild/SM-G9750-LOS24-phase5-20261224/tools/
+!/rebuild/SM-G9750-LOS24-phase5-20261224/tests/
 
 # 即使出现在开放的源码目录中，也不纳入生成物、载荷和凭据。
 **/out/

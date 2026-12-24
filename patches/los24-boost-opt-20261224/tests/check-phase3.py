@@ -122,11 +122,7 @@ def main():
         shutil.copy2(base / "finalize-target-files.py", stage)
         shutil.copy2(hw / "vendor-files.txt", stage)
         apply(stage, hw / "finalize-target-files.patch")
-        # Phase 1 records mode 0644, whereas the rebuild kit ships the script executable.
-        finalizer = stage / "finalize-target-files.py"
-        finalizer.chmod(0o644)
         apply(stage, PATCH.parent / "los24-runtime-opt-20261223/finalize-target-files.patch")
-        finalizer.chmod(0o755)
         replay(device, project)
         replay(stage, SPEC["packaging"])
         host_test(temp, device / "aidl/power", stage)

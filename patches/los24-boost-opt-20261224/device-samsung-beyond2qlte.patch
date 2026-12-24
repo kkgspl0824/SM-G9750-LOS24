@@ -13,10 +13,10 @@ index ba881958a95e9d2cfe2f126ef2b98d05859c01fe..bcc0e6f948b36cefe37beb5a2d75dabb
  }
 diff --git a/aidl/power/Boosts.h b/aidl/power/Boosts.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..8a3c8e5dd9e4328bf214f3c0ddab32045ff469b9
+index 0000000000000000000000000000000000000000..5d49ef0f87139b9e8ceee1778f93e210d4e7502c
 --- /dev/null
 +++ b/aidl/power/Boosts.h
-@@ -0,0 +1,170 @@
+@@ -0,0 +1,176 @@
 +// SPDX-License-Identifier: Apache-2.0
 +#pragma once
 +
@@ -106,13 +106,14 @@ index 0000000000000000000000000000000000000000..8a3c8e5dd9e4328bf214f3c0ddab3204
 +        int resources[6];
 +        int handle = 0;
 +        int64_t until = 0;
++        int64_t expiresBy = 0;
 +        bool failed = false;
 +    };
 +
 +    // Only the worker calls into the HIDL client. perfd owns expiry even if we die.
-+    void apply(Request& r, int64_t until) {
++    void apply(Request& r, int64_t until, Request& other) {
 +        if (until == r.until) return;
-+        if (r.handle > 0 && r.until > nowMs() && release_(r.handle) < 0)
++        if (r.handle > 0 && r.expiresBy > nowMs() && release_(r.handle) < 0)
 +            LOG(WARNING) << "Failed to cancel timed perf lock";
 +        r.handle = 0;
 +        r.until = until;
@@ -125,7 +126,12 @@ index 0000000000000000000000000000000000000000..8a3c8e5dd9e4328bf214f3c0ddab3204
 +            return;
 +        }
 +        r.failed = false;
-+        if (nowMs() >= until) {
++        // A delayed grant can outlive our policy deadline. Bound cancellation by
++        // the return time plus the duration actually sent, without extending policy.
++        const auto granted = nowMs();
++        r.expiresBy = granted + remaining;
++        if (other.handle == r.handle) other.handle = 0;  // handle reused after a service restart
++        if (granted >= until) {
 +            // A stalled IPC can return a fresh handle after the requested window.
 +            if (release_(r.handle) < 0) LOG(WARNING) << "Late perf lock release failed";
 +            r.handle = 0;
@@ -143,16 +149,16 @@ index 0000000000000000000000000000000000000000..8a3c8e5dd9e4328bf214f3c0ddab3204
 +            pending_ = false;
 +            const auto desired = policy_;
 +            lock.unlock();
-+            apply(launch, desired.launch);
++            apply(launch, desired.launch, touch);
 +            lock.lock();
 +            if (pending_ || stopping_) continue;
 +            lock.unlock();
-+            apply(touch, desired.touch);
++            apply(touch, desired.touch, launch);
 +            lock.lock();
 +        }
 +        lock.unlock();
-+        apply(touch, 0);
-+        apply(launch, 0);
++        apply(touch, 0, launch);
++        apply(launch, 0, touch);
 +    }
 +
 +  public:

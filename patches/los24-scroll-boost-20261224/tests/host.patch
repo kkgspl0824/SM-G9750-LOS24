@@ -1,15 +1,16 @@
 diff --git a/host.cpp b/host.cpp
-index 417c34104079cae482d906cc4a5afddda90490e0..2ebf040b8cb063e1bfed2c1d483944c2f15a3e43 100644
+index f55555a061a7b188adc083647eef3530e9aff5c0..409a500a0cd29a3d3801c1c6135c10c6bf66ad7b 100644
 --- a/host.cpp
 +++ b/host.cpp
-@@ -24,13 +24,14 @@ static std::mutex guard;
+@@ -24,6 +24,7 @@ static std::mutex guard;
  static std::condition_variable event;
  static std::vector<int> requests;
  static bool stall, fail;
 +static std::atomic<int> expectedTouchMHz{1171};
+ static int grantDelay;
+ static bool reuseHandle;
  extern "C" int acquire(int handle, int ms, int* args, int count) {
-     std::unique_lock lock(guard);
-     assert(handle == 0 && count == 6);
+@@ -32,7 +33,7 @@ extern "C" int acquire(int handle, int ms, int* args, int count) {
      const bool launch = args[5] == 10;
      assert(ms > 0 && ms <= (launch ? 1000 : 100));
      assert(args[0] == 0x40800100 && args[1] == (launch ? 1209 : 844));
@@ -18,7 +19,7 @@ index 417c34104079cae482d906cc4a5afddda90490e0..2ebf040b8cb063e1bfed2c1d483944c2
      assert(args[4] == 0x40C70000 && args[5] == (launch ? 10 : 5));
      requests.push_back(ms);
      event.notify_all();
-@@ -59,8 +60,14 @@ static void expect(std::vector<int> wanted) {
+@@ -63,8 +64,14 @@ static void expect(std::vector<int> wanted) {
  namespace android::base {
  static bool touch = true, launch = true, writable = true;
  static std::string last;
@@ -33,10 +34,10 @@ index 417c34104079cae482d906cc4a5afddda90490e0..2ebf040b8cb063e1bfed2c1d483944c2
      assert(def);
      if (key == "debug.beyondq.interaction") return touch;
      assert(key == "debug.beyondq.launch");
-@@ -264,4 +271,59 @@ int main(int argc, char**) {
-         expect({80});  // expired handle was not reused or released
+@@ -315,4 +322,59 @@ int main(int argc, char**) {
      }
-     expect({-11});  // orderly shutdown
+     expect({-11});
+     reuseHandle = false;
 +
 +    // Start a new HAL with enhancement enabled but no interactive display.
 +    using namespace android::base;

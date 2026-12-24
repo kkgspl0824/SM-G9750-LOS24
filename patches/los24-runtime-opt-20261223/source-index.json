@@ -46,7 +46,7 @@
   },
   "packaging": {
     "patch": "finalize-target-files.patch",
-    "sha256": "4b2fde544503a5df89cbf9d248a8d6a159a2d7366c57662a905c9510e9c5585f",
+    "sha256": "7d7858628414b267aa3236c17ac6416715d0bc2406f412fdd78b09494e3db952",
     "files": {
       "finalize-target-files.py": {
         "before": "f8ab35f2828bd782a4a3a2fa56e863d2bb545e5043e8ca48b1efb6267389463d",

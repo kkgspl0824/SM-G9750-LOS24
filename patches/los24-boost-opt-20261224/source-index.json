@@ -9,7 +9,7 @@
     "device/samsung/beyond2qlte": {
       "head": "9d9e90df1a11b7ca72f76c6553cc5eb5558c8549",
       "patch": "device-samsung-beyond2qlte.patch",
-      "sha256": "86f93dfc8139174c987565ec6fef4329d29e952810e4a9c438c88e393fb04200",
+      "sha256": "fb569a8717a26bf0ef374cd6c1bdacda41d571891411eeb6f42a4108d67751c1",
       "files": {
         "aidl/power/Android.bp": {
           "before": "02d6a4ca2c332413b44394180b95d417a13ed65c2438a7ad5fd8ddd1aa61ce95",
@@ -17,7 +17,7 @@
         },
         "aidl/power/Boosts.h": {
           "before": null,
-          "after": "84c632746ecadf15dd7e73147692b2106a6367d412986708679eeeaee2fe02fc"
+          "after": "612098256de098384b0611f7851954c1879c470f72909b670a8d7ba72024db6a"
         },
         "aidl/power/Power.h": {
           "before": "c735e90b86f89724db13187d1b6f56f01c512dfcb1f53909ddf29b9669e91884",
@@ -49,8 +49,8 @@
     }
   },
   "tests": {
-    "tests/check-phase3.py": "7e6b1e6429981f13bdb5618ca6c1bc68a88e2fc8879e823a719bc1a135c9bb08",
+    "tests/check-phase3.py": "9ab8ac0fef36a6c9a2ecf439b29d8bbd515afb916ac7a618dca838120233f693",
     "tests/fake-client.cpp": "f1a53ddb45d3b3c16be61f450a67d01ab5449dfae7440c7483d81dd510569b79",
-    "tests/host.cpp": "88e3eb8f8051f8e3b5c1332a770c3eefcd4f93aaa98f620be0c57115c17005c6"
+    "tests/host.cpp": "833b29de245fe762a80f7f4d1d5d4a4d082e16183886f231846f9a1d3897f3a1"
   }
 }

@@ -1,5 +1,5 @@
 diff --git a/finalize-target-files.py b/finalize-target-files.py
-index 7585e7a9bb236bf3602bcfb84002a5bcf5c8e16c..cc5cd5c2279ba885db137313eba0b4821a5b4e99 100644
+index 7585e7a9bb236bf3602bcfb84002a5bcf5c8e16c..cc5cd5c2279ba885db137313eba0b4821a5b4e99 100755
 --- a/finalize-target-files.py
 +++ b/finalize-target-files.py
 @@ -194,6 +194,7 @@ def main():
