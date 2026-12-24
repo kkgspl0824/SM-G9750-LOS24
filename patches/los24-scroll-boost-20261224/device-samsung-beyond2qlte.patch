@@ -1,0 +1,30 @@
+diff --git a/aidl/power/Boosts.h b/aidl/power/Boosts.h
+index 8a3c8e5dd9e4328bf214f3c0ddab32045ff469b9..0f980fbe54ad859182c81f52408298495f8a5bda 100644
+--- a/aidl/power/Boosts.h
++++ b/aidl/power/Boosts.h
+@@ -21,6 +21,7 @@ struct BoostPolicy {
+     bool saver = false;
+     bool idle = false;
+     bool inactive = false;
++    bool scrollBoost = false;
+     int64_t touch = 0;
+     int64_t launch = 0;
+
+@@ -75,6 +76,9 @@ class Boosts {
+         // Keep capability responses stable: Android caches them across property changes.
+         if (policy_.touch && !::android::base::GetBoolProperty("debug.beyondq.interaction", true))
+             policy_.touch = 0;
++        // Sample once per accepted burst. A toggle must not restart or extend a lock.
++        if (policy_.touch && policy_.touch != old.touch)
++            policy_.scrollBoost = ::android::base::GetBoolProperty("debug.beyondq.scroll_boost", false);
+         if (policy_.launch && !::android::base::GetBoolProperty("debug.beyondq.launch", true))
+             policy_.launch = 0;
+         if (old.touch != policy_.touch || old.launch != policy_.launch) {
+@@ -128,6 +132,7 @@ class Boosts {
+             lock.lock();
+             if (pending_ || stopping_) continue;
+             lock.unlock();
++            touch.resources[3] = desired.scrollBoost ? 1612 : 1171;  // big cluster minimum MHz
+             apply(touch, desired.touch);
+             lock.lock();
+         }

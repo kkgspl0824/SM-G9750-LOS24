@@ -1,0 +1,45 @@
+{
+  "name": "los24-scroll-boost-20261224",
+  "target": "SM-G9750 / beyond2qlte",
+  "base_patch_set": "patches/los24-scroll-opt-20261224",
+  "phase3_sums": "69e289f114d1f06a0bf560456b2daf0821b49e2eb3bc3010de3a923cf5d41106",
+  "base_rom_sha256": "95c13df3f5e55614981e8d913024fd24583033fd73a1ff26e2910bcc7140ef5d",
+  "manifest": "../../manifests/lineage24-telephony-20261222-pinned.xml",
+  "manifest_sha256": "9de34d070ea7a55b59d3f6e27a06621da11cf35fffb420f7616c9f903d3827ae",
+  "projects": {
+    "device/samsung/beyond2qlte": {
+      "head": "9d9e90df1a11b7ca72f76c6553cc5eb5558c8549",
+      "patch": "device-samsung-beyond2qlte.patch",
+      "sha256": "94d05865d1c801975bc7e248f2d95ec6a477a576e5514500a6d55de64bab4d9e",
+      "files": {
+        "aidl/power/Boosts.h": {
+          "before": "84c632746ecadf15dd7e73147692b2106a6367d412986708679eeeaee2fe02fc",
+          "after": "87474c8478d9492ac4d4b2c54f8c963ae5dd09e7aef7d31799217908624350a3"
+        }
+      }
+    }
+  },
+  "packaging": {
+    "patch": "packaging.patch",
+    "sha256": "8fd8a8d03178712528dea937a96178149ac62016ce27eaad8ddd16aa000413c2",
+    "files": {
+      "finalize-target-files.py": {
+        "before": "d0b05b0634742319ddb81236ca155b62b66886149ddbeec465850d4e2c7d1e3f",
+        "after": "47a92ee7132886c0685a3f5776490a47b8bbf62a95165de929fce07f2c2133b3"
+      }
+    }
+  },
+  "host": {
+    "patch": "tests/host.patch",
+    "sha256": "91010be143f6e847714a4a5ca732a1a93e8d6f8eb28d3bd94c5d5d2aee13062c",
+    "files": {
+      "host.cpp": {
+        "before": "88e3eb8f8051f8e3b5c1332a770c3eefcd4f93aaa98f620be0c57115c17005c6",
+        "after": "7a990c39fdb8c7d70f8cf57e73af9b660c18aecd367f4e4f9a98e2a8f6c369ff"
+      }
+    }
+  },
+  "tests": {
+    "tests/check-phase5.py": "2f2966b53ac9a3cb19b92480ca2ed6c3524fe4c446470c140d0162111ba1364d"
+  }
+}

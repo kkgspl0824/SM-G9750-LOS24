@@ -1,0 +1,12 @@
+diff --git a/finalize-target-files.py b/finalize-target-files.py
+index 8d155ec33d26a5cdd4692a52732d658e185e0e37..980b18bf86e43966f17d8b82ae2c7057e1c3a179 100755
+--- a/finalize-target-files.py
++++ b/finalize-target-files.py
+@@ -140,6 +140,7 @@ def main():
+             hal = contents[power].read_bytes()
+             assert hal.startswith(b'\x7fELF') and all(token in hal for token in (
+                 b'debug.beyondq.interaction', b'debug.beyondq.launch',
++                b'debug.beyondq.scroll_boost',
+                 b'libqti-perfd-client.so', b'perf_lock_acq', b'perf_lock_rel'))
+             rc = contents[power_rc].read_bytes()
+             for value in (b'0', b'1'):

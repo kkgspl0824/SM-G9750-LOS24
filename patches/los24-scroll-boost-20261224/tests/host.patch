@@ -1,0 +1,95 @@
+diff --git a/host.cpp b/host.cpp
+index 417c34104079cae482d906cc4a5afddda90490e0..2ebf040b8cb063e1bfed2c1d483944c2f15a3e43 100644
+--- a/host.cpp
++++ b/host.cpp
+@@ -24,13 +24,14 @@ static std::mutex guard;
+ static std::condition_variable event;
+ static std::vector<int> requests;
+ static bool stall, fail;
++static std::atomic<int> expectedTouchMHz{1171};
+ extern "C" int acquire(int handle, int ms, int* args, int count) {
+     std::unique_lock lock(guard);
+     assert(handle == 0 && count == 6);
+     const bool launch = args[5] == 10;
+     assert(ms > 0 && ms <= (launch ? 1000 : 100));
+     assert(args[0] == 0x40800100 && args[1] == (launch ? 1209 : 844));
+-    assert(args[2] == 0x40800000 && args[3] == (launch ? 1497 : 1171));
++    assert(args[2] == 0x40800000 && args[3] == (launch ? 1497 : expectedTouchMHz.load()));
+     assert(args[4] == 0x40C70000 && args[5] == (launch ? 10 : 5));
+     requests.push_back(ms);
+     event.notify_all();
+@@ -59,8 +60,14 @@ static void expect(std::vector<int> wanted) {
+ namespace android::base {
+ static bool touch = true, launch = true, writable = true;
+ static std::string last;
++static int scroll = -1, samples = 0;
+ static void SetDefaultTag(const char*) {}
+ static bool GetBoolProperty(const std::string& key, bool def) {
++    if (key == "debug.beyondq.scroll_boost") {
++        assert(!def);
++        ++samples;
++        return scroll < 0 ? def : scroll == 1;
++    }
+     assert(def);
+     if (key == "debug.beyondq.interaction") return touch;
+     assert(key == "debug.beyondq.launch");
+@@ -264,4 +271,59 @@ int main(int argc, char**) {
+         expect({80});  // expired handle was not reused or released
+     }
+     expect({-11});  // orderly shutdown
++
++    // Start a new HAL with enhancement enabled but no interactive display.
++    using namespace android::base;
++    scroll = 1;
++    samples = 0;
++    Boosts boosts;
++    BeyondPower power(backend, "cmd", "panel", &boosts);
++    auto hint = [&](int ms) { assert(power.setBoost(Boost::INTERACTION, ms).isOk()); };
++    auto mode = [&](Mode m, bool on) { assert(power.setMode(m, on).isOk()); };
++    hint(0);
++    mode(Mode::INTERACTIVE, true);
++    touch = false;
++    hint(0);
++    assert(samples == 0);
++    touch = true;
++    expectedTouchMHz = 1612;
++    hint(0);
++    expect({100});
++    scroll = 0;
++    for (int i = 0; i < 1000; ++i) hint(1000);
++    mode(Mode::LAUNCH, true); // independent 1497 MHz request, also a worker barrier
++    expect({1000});
++    now += 119;
++    hint(1);
++    assert(samples == 1);
++    now += 1;
++    expectedTouchMHz = 1171;
++    hint(1);
++    expect({1});
++    assert(samples == 2);
++    mode(Mode::LAUNCH, false);
++    expect({-22});
++    hint(-1);
++    expect({-11});
++
++    scroll = 1;
++    expectedTouchMHz = 1612;
++    for (auto m : {Mode::INTERACTIVE, Mode::DEVICE_IDLE, Mode::DISPLAY_INACTIVE, Mode::LOW_POWER}) {
++        const bool block = m != Mode::INTERACTIVE;
++        const int before = samples;
++        hint(INT32_MAX);
++        expect({100});
++        mode(m, block);
++        expect({-11});
++        hint(0);
++        mode(Mode::LAUNCH, true);
++        mode(m, !block);
++        assert(samples == before + 1);
++    }
++    // The interaction master switch cancels even an enhanced request.
++    hint(75);
++    expect({75});
++    touch = false;
++    hint(75);
++    expect({-11});
+ }
