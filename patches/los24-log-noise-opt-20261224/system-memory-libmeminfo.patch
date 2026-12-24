@@ -1,0 +1,66 @@
+diff --git a/libdmabufinfo/dmabuf_bpf_stats.cpp b/libdmabufinfo/dmabuf_bpf_stats.cpp
+index 9773b918e882e9ba23569f3f1841d20c82e0565f..68be043f44d6dd197254e1dd0d436157b727d6f9 100644
+--- a/libdmabufinfo/dmabuf_bpf_stats.cpp
++++ b/libdmabufinfo/dmabuf_bpf_stats.cpp
+@@ -16,6 +16,8 @@
+ 
+ #include "dmabuf_bpf_stats.h"
+ 
++#include <atomic>
++#include <cerrno>
+ #include <charconv>
+ #include <fstream>
+ #include <string>
+@@ -35,10 +37,21 @@ enum Field {inode, size, name, exporter, COUNT};
+ bool GetDmabufBPFStats(DmabufPerBufferStats& stats) {
+     constexpr const char BPF_DMABUF_ITER_PATH[] = "/sys/fs/bpf/dmabuf/prog_dmabufIter_iter_dmabuf";
+ 
++    errno = 0;
+     std::ifstream in(BPF_DMABUF_ITER_PATH);
+ 
+     if (!in) {
+-        LOG(ERROR) << "Unable to access " << BPF_DMABUF_ITER_PATH;
++        const int err = errno;
++        if (err == ENOENT) {
++            static std::atomic<bool> logged_missing{false};
++            if (!logged_missing.exchange(true, std::memory_order_relaxed)) {
++                errno = err;
++                PLOG(INFO) << "Dmabuf BPF iterator unavailable: " << BPF_DMABUF_ITER_PATH;
++            }
++            return false;
++        }
++        errno = err;
++        PLOG(ERROR) << "Unable to access " << BPF_DMABUF_ITER_PATH;
+         return false;
+     }
+ 
+diff --git a/libdmabufinfo/dmabuf_sysfs_stats.cpp b/libdmabufinfo/dmabuf_sysfs_stats.cpp
+index 7e9c773768ad51334db090d2ee416da66d3f6806..f2024d7cb70326cf4d25e646df843a2929b4accf 100644
+--- a/libdmabufinfo/dmabuf_sysfs_stats.cpp
++++ b/libdmabufinfo/dmabuf_sysfs_stats.cpp
+@@ -19,6 +19,8 @@
+ #include <dirent.h>
+ #include <sys/types.h>
+ 
++#include <atomic>
++#include <cerrno>
+ #include <cstdint>
+ #include <cstring>
+ #include <memory>
+@@ -52,6 +54,16 @@ bool GetDmabufSysfsStats(DmabufPerBufferStats& stats, const std::string& dmabuf_
+     std::unique_ptr<DIR, int (*)(DIR*)> dir(opendir(dmabuf_sysfs_stats_path.c_str()), closedir);
+ 
+     if (!dir) {
++        const int err = errno;
++        if (err == ENOENT && dmabuf_sysfs_stats_path == "/sys/kernel/dmabuf/buffers") {
++            static std::atomic<bool> logged_missing{false};
++            if (!logged_missing.exchange(true, std::memory_order_relaxed)) {
++                errno = err;
++                PLOG(INFO) << "Dmabuf sysfs stats unavailable: " << dmabuf_sysfs_stats_path;
++            }
++            return false;
++        }
++        errno = err;
+         PLOG(ERROR) << "Unable to access: " << dmabuf_sysfs_stats_path;
+         return false;
+     }

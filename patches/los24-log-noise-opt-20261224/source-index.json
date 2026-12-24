@@ -1,0 +1,47 @@
+{
+  "name": "los24-log-noise-opt-20261224",
+  "target": "SM-G9750 / beyond2qlte",
+  "base_patch_set": "patches/los24-runtime-opt-20261223",
+  "base_rom_sha256": "95c13df3f5e55614981e8d913024fd24583033fd73a1ff26e2910bcc7140ef5d",
+  "manifest": "../../manifests/lineage24-telephony-20261222-pinned.xml",
+  "manifest_sha256": "9de34d070ea7a55b59d3f6e27a06621da11cf35fffb420f7616c9f903d3827ae",
+  "projects": {
+    "kernel/samsung/sm8150-common": {
+      "head": "d1d9579baf3fc993b91d8ee22227fbb50464c8b4",
+      "patch": "kernel-samsung-sm8150-common.patch",
+      "sha256": "af55bd2a0d735ac9d9b44d6528d4469f42bf4a0b8bf9a4f33d20a20850078a3b",
+      "files": {
+        "drivers/fingerprint/qbt2000_common.c": {
+          "before": "ec667bf573d19de71ead78058972298f805262b99fc24ec8961a1416f6532363",
+          "after": "4fb839e5c569bd38e7ad1f57bf787ef784962dc414df4d9315b8cf70708466ec"
+        },
+        "drivers/muic/max77705-muic.c": {
+          "before": "da80beb4ae375f054987afe73e3b3fac4c6f9a438e0797eba04cd35cd8928ddb",
+          "after": "8610c766ea82bf4244533a2021944f378bb677400603c2a7d986ae59e92f2fae"
+        },
+        "drivers/soc/qcom/watchdog_v2.c": {
+          "before": "3cb91e7876d7330d288d82d96fdd905cb7bf829900a2d57de979b20cc2bb31ea",
+          "after": "831fffbea11027f927114910b8f6b7d27699397c0b65990efe19bed3521b8aa8"
+        }
+      }
+    },
+    "system/memory/libmeminfo": {
+      "head": "d59c960b1fb93377bf68664918031ea5fe709f89",
+      "patch": "system-memory-libmeminfo.patch",
+      "sha256": "3f6047075be4219cf9986fec64e6a7a9ccda501cdfacbac9a16af8f630e3a63b",
+      "files": {
+        "libdmabufinfo/dmabuf_bpf_stats.cpp": {
+          "before": "f2ffd0416d105c874f5b33289fdfb586098407fca6a413da8590d554d371849a",
+          "after": "89623b4ff1daeb45e91b23aa70d02d035f41ca2fce6527abfc226e00834a6d1e"
+        },
+        "libdmabufinfo/dmabuf_sysfs_stats.cpp": {
+          "before": "b6fe4d0e92b5a080fd680705ce6be558dc6f841f9c0586db94151039b910cf4c",
+          "after": "50b688040568c60671991210f1216ffdf4a1e78362e03722b98047b6dc73432c"
+        }
+      }
+    }
+  },
+  "tests": {
+    "tests/check-phase2.py": "28cf678842199a4d0e8c4a9c190c116734b247bf3ff48c1ca3ba28b7f23f8a32"
+  }
+}

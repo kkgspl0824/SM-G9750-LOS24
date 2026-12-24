@@ -1,0 +1,124 @@
+diff --git a/drivers/fingerprint/qbt2000_common.c b/drivers/fingerprint/qbt2000_common.c
+index 25aa5cdfa7c73ce4c8e6a4afb0fcdfbbb54c54a5..f290ff0d006c352950c74db9edc4a60a8d45ad6a 100644
+--- a/drivers/fingerprint/qbt2000_common.c
++++ b/drivers/fingerprint/qbt2000_common.c
+@@ -1220,20 +1220,30 @@ dt_failed:
+ static void qbt2000_work_func_debug(struct work_struct *work)
+ {
+ #ifndef QBT2000_AVOID_NOISE
+-	pr_info("ldo:%d,ipc:%d,wuhb:%d,tz:%d,type:%s,int:%d,%d\n",
++	pr_debug("ldo:%d,ipc:%d,wuhb:%d,tz:%d,type:%s,int:%d,%d\n",
+ 		g_data->enabled_ldo, g_data->enabled_ipc,
+ 		g_data->enabled_wuhb, g_data->tz_mode,
+ 		sensor_status[g_data->sensortype + 2],
+ 		g_data->cbge_count, g_data->wuhb_count);
+ #else
+-	pr_info("ldo:%d,ipc:%d,wuhb:%d,tz:%d,type:%s,int:%d,%d,%d,%d,%d,%d,%d\n",
+-		g_data->enabled_ldo, g_data->enabled_ipc,
+-		g_data->enabled_wuhb, g_data->tz_mode,
+-		sensor_status[g_data->sensortype + 2],
+-		g_data->cbge_count, g_data->ignored_cbge_count,
+-		g_data->wuhb_count, g_data->i2c_error_set,
+-		g_data->i2c_error_get, g_data->i2c_charging,
+-		g_data->noise_onoff_flag);
++	if (g_data->i2c_error_set || g_data->i2c_error_get)
++		pr_info("ldo:%d,ipc:%d,wuhb:%d,tz:%d,type:%s,int:%d,%d,%d,%d,%d,%d,%d\n",
++			g_data->enabled_ldo, g_data->enabled_ipc,
++			g_data->enabled_wuhb, g_data->tz_mode,
++			sensor_status[g_data->sensortype + 2],
++			g_data->cbge_count, g_data->ignored_cbge_count,
++			g_data->wuhb_count, g_data->i2c_error_set,
++			g_data->i2c_error_get, g_data->i2c_charging,
++			g_data->noise_onoff_flag);
++	else
++		pr_debug("ldo:%d,ipc:%d,wuhb:%d,tz:%d,type:%s,int:%d,%d,%d,%d,%d,%d,%d\n",
++			g_data->enabled_ldo, g_data->enabled_ipc,
++			g_data->enabled_wuhb, g_data->tz_mode,
++			sensor_status[g_data->sensortype + 2],
++			g_data->cbge_count, g_data->ignored_cbge_count,
++			g_data->wuhb_count, g_data->i2c_error_set,
++			g_data->i2c_error_get, g_data->i2c_charging,
++			g_data->noise_onoff_flag);
+ #endif
+ }
+ 
+diff --git a/drivers/muic/max77705-muic.c b/drivers/muic/max77705-muic.c
+index 1a2b247d0213162e52501d3f8e0b3958b5303fdc..97bcc4532892dfc603066fbea290ca0a3c47cb6b 100644
+--- a/drivers/muic/max77705-muic.c
++++ b/drivers/muic/max77705-muic.c
+@@ -2114,6 +2114,8 @@ static void max77705_muic_print_reg_log(struct work_struct *work)
+ 		container_of(work, struct max77705_muic_data, debug_work.work);
+ 	struct i2c_client *i2c = muic_data->i2c;
+ 	u8 status[8] = {0, };
++	bool has_irq_fail = false;
++	int i;
+ 
+ 	max77705_muic_read_reg(i2c, MAX77705_USBC_REG_USBC_STATUS1, &status[0]);
+ 	max77705_muic_read_reg(i2c, MAX77705_USBC_REG_USBC_STATUS2, &status[1]);
+@@ -2124,20 +2126,37 @@ static void max77705_muic_print_reg_log(struct work_struct *work)
+ 	max77705_muic_read_reg(i2c, MAX77705_USBC_REG_PD_STATUS0, &status[6]);
+ 	max77705_muic_read_reg(i2c, MAX77705_USBC_REG_PD_STATUS1, &status[7]);
+ 
+-	pr_info("%s:%s USBC1:0x%02x, USBC2:0x%02x, BC:0x%02x, UICINTM:0x%x, attached_dev:%d\n",
++	for (i = 0; i < MAX77705_MUIC_IRQ_SIZE; i++) {
++		if (muic_data->irq_fail_count[i] != 0) {
++			has_irq_fail = true;
++			break;
++		}
++	}
++
++	pr_debug("%s:%s USBC1:0x%02x, USBC2:0x%02x, BC:0x%02x, UICINTM:0x%x, attached_dev:%d\n",
+ 		MUIC_DEV_NAME, __func__, status[0], status[1], status[2], status[3],
+ 		muic_data->attached_dev);
+-	pr_info("%s:%s CC_STATUS0:0x%x, CC_STATUS1:0x%x, PD_STATUS0:0x%x, PD_STATUS1:0x%x, WDT:%d, POR:%d\n",
++	pr_debug("%s:%s CC_STATUS0:0x%x, CC_STATUS1:0x%x, PD_STATUS0:0x%x, PD_STATUS1:0x%x, WDT:%d, POR:%d\n",
+ 		MUIC_DEV_NAME, __func__, status[4], status[5], status[6], status[7],
+ 		muic_data->usbc_pdata->watchdog_count, muic_data->usbc_pdata->por_count);
+-	pr_info("%s fail to read uiadc(%d), chgtyp(%d), spr(%d), dcdtmo(%d), vbadc(%d), vbusdet(%d), unknown(%d)\n",
+-		__func__, muic_data->irq_fail_count[MAX77705_MUIC_IRQ_UIADC],
+-			muic_data->irq_fail_count[MAX77705_MUIC_IRQ_CHGTYP],
+-			muic_data->irq_fail_count[MAX77705_MUIC_IRQ_SPR],
+-			muic_data->irq_fail_count[MAX77705_MUIC_IRQ_DCDTMO],
+-			muic_data->irq_fail_count[MAX77705_MUIC_IRQ_VBADC],
+-			muic_data->irq_fail_count[MAX77705_MUIC_IRQ_VBUSDET],
+-			muic_data->irq_fail_count[MAX77705_MUIC_IRQ_UNKNOWN]);
++	if (has_irq_fail)
++		pr_info("%s fail to read uiadc(%d), chgtyp(%d), spr(%d), dcdtmo(%d), vbadc(%d), vbusdet(%d), unknown(%d)\n",
++			__func__, muic_data->irq_fail_count[MAX77705_MUIC_IRQ_UIADC],
++				muic_data->irq_fail_count[MAX77705_MUIC_IRQ_CHGTYP],
++				muic_data->irq_fail_count[MAX77705_MUIC_IRQ_SPR],
++				muic_data->irq_fail_count[MAX77705_MUIC_IRQ_DCDTMO],
++				muic_data->irq_fail_count[MAX77705_MUIC_IRQ_VBADC],
++				muic_data->irq_fail_count[MAX77705_MUIC_IRQ_VBUSDET],
++				muic_data->irq_fail_count[MAX77705_MUIC_IRQ_UNKNOWN]);
++	else
++		pr_debug("%s fail to read uiadc(%d), chgtyp(%d), spr(%d), dcdtmo(%d), vbadc(%d), vbusdet(%d), unknown(%d)\n",
++			__func__, muic_data->irq_fail_count[MAX77705_MUIC_IRQ_UIADC],
++				muic_data->irq_fail_count[MAX77705_MUIC_IRQ_CHGTYP],
++				muic_data->irq_fail_count[MAX77705_MUIC_IRQ_SPR],
++				muic_data->irq_fail_count[MAX77705_MUIC_IRQ_DCDTMO],
++				muic_data->irq_fail_count[MAX77705_MUIC_IRQ_VBADC],
++				muic_data->irq_fail_count[MAX77705_MUIC_IRQ_VBUSDET],
++				muic_data->irq_fail_count[MAX77705_MUIC_IRQ_UNKNOWN]);
+ 
+ 	schedule_delayed_work(&(muic_data->debug_work), msecs_to_jiffies(60000));
+ }
+diff --git a/drivers/soc/qcom/watchdog_v2.c b/drivers/soc/qcom/watchdog_v2.c
+index b49e1ae0d1cb4153aa232842dfef5d478ce2477b..fb10751bde4c219c251e988762beeb2a205eeed2 100644
+--- a/drivers/soc/qcom/watchdog_v2.c
++++ b/drivers/soc/qcom/watchdog_v2.c
+@@ -405,10 +405,10 @@ static void pet_watchdog(struct msm_watchdog_data *wdog_dd)
+ 	wdog_dd->last_pet = time_ns;
+ 
+ #ifdef CONFIG_SEC_DEBUG
+-	pr_err("[%s] last_count : %x, new_count : %x, bark_time : %x, "
+-	       "bite_time : %x\n", __func__, last_count, count,
+-	       __raw_readl(wdog_dd->base + WDT0_BARK_TIME),
+-	       __raw_readl(wdog_dd->base + WDT0_BITE_TIME));
++	pr_debug("[%s] last_count : %x, new_count : %x, bark_time : %x, "
++		 "bite_time : %x\n", __func__, last_count, count,
++		 __raw_readl(wdog_dd->base + WDT0_BARK_TIME),
++		 __raw_readl(wdog_dd->base + WDT0_BITE_TIME));
+ 	sec_debug_save_last_pet(time_ns);
+ 	last_count = count;
+ #ifdef CONFIG_SEC_DEBUG_PWDT

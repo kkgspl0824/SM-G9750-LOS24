@@ -41,6 +41,7 @@
 | 4 | 应用[电话框架与 IMS](patches/los24-telephony-20261222/)和[常见运营商配置](patches/los24-carriers-20261222/)，从空 `out` 整编通话版。 |
 | 5 | 应用[免提补丁](patches/los24-speaker-20261222/)，沿用上一步的 `out` 增量编译。切换内置听筒和扬声器时先更新播放路径，再更新麦克风，避免三星音频驱动读取上一次的输出设备。 |
 | 6 | 可选叠加[运行态第一阶段优化](patches/los24-runtime-opt-20261223/)（复现上表 `1797931695` 成品时停在第 5 步）：解包三星 `IRadio 1.4` 位打包的双栈/IMS MTU 并补齐空卡槽判空，静默 `keystore2` 回收旧版 Keymaster 4.0 密钥时的 `UNIMPLEMENTED` 报错，启用 `persist.vendor.delta_time.enable=true` 恢复冷启动时钟。已通过离线重放与单测，待整编与实机验收。 |
+| 7 | 可选叠加[第二阶段日志降噪](patches/los24-log-noise-opt-20261224/)：将 4.14 内核 `msm_watchdog` 正常喂狗、`max77705-muic` 无故障轮询与 `qbt2000` 10 秒调试定时器降为 `pr_debug`，并将 `libdmabufinfo` 在 4.14 上探测缺失 dmabuf BPF/sysfs 节点的报错收敛为每进程首次 `INFO`。已通过离线重放与 C/C++ 编译单测，待整编与实机验收。 |
 
 [source/](source/) 保留部分源码快照。[rebuild/](rebuild/) 中公开的工具对应历史版本。仅核对本次替换的两份三星补丁时，可在仓库根目录运行 `(cd patches/los24-upstream-20261222 && sha256sum -c SHA256SUMS)`。
 
