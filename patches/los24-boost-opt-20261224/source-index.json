@@ -1,0 +1,56 @@
+{
+  "name": "los24-boost-opt-20261224",
+  "target": "SM-G9750 / beyond2qlte",
+  "base_patch_set": "patches/los24-log-noise-opt-20261224",
+  "base_rom_sha256": "95c13df3f5e55614981e8d913024fd24583033fd73a1ff26e2910bcc7140ef5d",
+  "manifest": "../../manifests/lineage24-telephony-20261222-pinned.xml",
+  "manifest_sha256": "9de34d070ea7a55b59d3f6e27a06621da11cf35fffb420f7616c9f903d3827ae",
+  "projects": {
+    "device/samsung/beyond2qlte": {
+      "head": "9d9e90df1a11b7ca72f76c6553cc5eb5558c8549",
+      "patch": "device-samsung-beyond2qlte.patch",
+      "sha256": "86f93dfc8139174c987565ec6fef4329d29e952810e4a9c438c88e393fb04200",
+      "files": {
+        "aidl/power/Android.bp": {
+          "before": "02d6a4ca2c332413b44394180b95d417a13ed65c2438a7ad5fd8ddd1aa61ce95",
+          "after": "53e5e39d6b887913cf5f107ed0409f788313aa7b1838d4d489dca2d2f2dc69cc"
+        },
+        "aidl/power/Boosts.h": {
+          "before": null,
+          "after": "84c632746ecadf15dd7e73147692b2106a6367d412986708679eeeaee2fe02fc"
+        },
+        "aidl/power/Power.h": {
+          "before": "c735e90b86f89724db13187d1b6f56f01c512dfcb1f53909ddf29b9669e91884",
+          "after": "14908fc31b172898569c7d7eedfe7ac00f32ef55e2f2ea20114751b9f5bf7258"
+        },
+        "aidl/power/android.hardware.power-service.beyond2qlte.rc": {
+          "before": "839532e35a87d3abab5b0e60e8250021d2310d2f22d4ba40adca2a3f6711b36e",
+          "after": "e503cd8201d6c413d92dea358534414e89f34ba08d43e1d1ade126e4b81d6c8d"
+        },
+        "aidl/power/service.cpp": {
+          "before": "74e45ced56168d61f44d366370be621645910fe2177105e30f11b72c080d5fa6",
+          "after": "86bc6cf32e63b28e8a73986804c53833c795bb8f9500579a5ed5b872530ff54a"
+        }
+      }
+    }
+  },
+  "packaging": {
+    "patch": "packaging.patch",
+    "sha256": "3c26039e72f869c0713106e379c0149f97d3b42564c2bc7ecf1e5393132fa56e",
+    "files": {
+      "finalize-target-files.py": {
+        "before": "dedb9ba79b1bad36ec8afdb28c6f6a905a930151c768b317e11e5c53218ba813",
+        "after": "d0b05b0634742319ddb81236ca155b62b66886149ddbeec465850d4e2c7d1e3f"
+      },
+      "vendor-files.txt": {
+        "before": "75c88a0c01f8b4543a6ed908d947b1cef901c62908c5e406c2bd42b52d508e40",
+        "after": "626f71bd176659154cba35e1a74fb383478e8f1cabd4272ab92fa2b47fb9cc1f"
+      }
+    }
+  },
+  "tests": {
+    "tests/check-phase3.py": "7e6b1e6429981f13bdb5618ca6c1bc68a88e2fc8879e823a719bc1a135c9bb08",
+    "tests/fake-client.cpp": "f1a53ddb45d3b3c16be61f450a67d01ab5449dfae7440c7483d81dd510569b79",
+    "tests/host.cpp": "88e3eb8f8051f8e3b5c1332a770c3eefcd4f93aaa98f620be0c57115c17005c6"
+  }
+}

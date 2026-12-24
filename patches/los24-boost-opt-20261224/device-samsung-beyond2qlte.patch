@@ -1,0 +1,304 @@
+diff --git a/aidl/power/Android.bp b/aidl/power/Android.bp
+index ba881958a95e9d2cfe2f126ef2b98d05859c01fe..bcc0e6f948b36cefe37beb5a2d75dabb36caea06 100644
+--- a/aidl/power/Android.bp
++++ b/aidl/power/Android.bp
+@@ -2,7 +2,7 @@ cc_defaults {
+     name: "beyond2qlte_power_defaults",
+     vendor: true,
+     static_libs: ["android.hardware.power-V1-ndk", "libbase"],
+-    shared_libs: ["libbinder_ndk", "liblog"],
++    shared_libs: ["libbinder_ndk", "liblog", "libdl"],
+     stl: "c++_static",
+     ldflags: ["-Wl,--exclude-libs,ALL"],
+ }
+diff --git a/aidl/power/Boosts.h b/aidl/power/Boosts.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..8a3c8e5dd9e4328bf214f3c0ddab32045ff469b9
+--- /dev/null
++++ b/aidl/power/Boosts.h
+@@ -0,0 +1,170 @@
++// SPDX-License-Identifier: Apache-2.0
++#pragma once
++
++#include <aidl/android/hardware/power/Mode.h>
++#include <android-base/logging.h>
++#include <android-base/properties.h>
++#include <dlfcn.h>
++#include <time.h>
++
++#include <algorithm>
++#include <condition_variable>
++#include <cstdint>
++#include <mutex>
++#include <thread>
++
++namespace aidl::android::hardware::power {
++
++// Deadlines are CLOCK_BOOTTIME milliseconds. No timer or polling while idle.
++struct BoostPolicy {
++    bool interactive = false;
++    bool saver = false;
++    bool idle = false;
++    bool inactive = false;
++    int64_t touch = 0;
++    int64_t launch = 0;
++
++    bool allowed() const { return interactive && !saver && !idle && !inactive; }
++
++    void mode(Mode m, bool enabled, int64_t now) {
++        switch (m) {
++            case Mode::INTERACTIVE: interactive = enabled; break;
++            case Mode::LOW_POWER: saver = enabled; break;
++            case Mode::DEVICE_IDLE: idle = enabled; break;
++            case Mode::DISPLAY_INACTIVE: inactive = enabled; break;
++            case Mode::LAUNCH:
++                if (!enabled) launch = 0;
++                else if (allowed() && (!launch || now >= launch + 100)) launch = now + 1000;
++                break;
++            default: break;
++        }
++        if (!allowed()) touch = launch = 0;
++    }
++
++    void interaction(int32_t duration, int64_t now) {
++        // Fixed bursts, never a sliding timeout. Leave a gap under continuous input.
++        if (duration < 0) touch = 0;
++        else if (allowed() && (!touch || now >= touch + 20))
++            touch = now + (duration == 0 ? 100 : std::min(duration, 100));
++    }
++};
++
++class Boosts {
++    using Acquire = int (*)(int, int, int*, int);
++    using Release = int (*)(int);
++    Acquire acquire_ = nullptr;
++    Release release_ = nullptr;
++    std::mutex mutex_;
++    std::condition_variable changed_;
++    BoostPolicy policy_;
++    bool stopping_ = false;
++    bool pending_ = false;
++    std::thread worker_;
++
++    static int64_t nowMs() {
++        timespec ts{};
++        clock_gettime(CLOCK_BOOTTIME, &ts);
++        return int64_t(ts.tv_sec) * 1000 + ts.tv_nsec / 1000000;
++    }
++
++    template <typename Update>
++    void update(Update action) {
++        std::lock_guard<std::mutex> lock(mutex_);
++        const auto old = policy_;
++        action(policy_, nowMs());
++        // Keep capability responses stable: Android caches them across property changes.
++        if (policy_.touch && !::android::base::GetBoolProperty("debug.beyondq.interaction", true))
++            policy_.touch = 0;
++        if (policy_.launch && !::android::base::GetBoolProperty("debug.beyondq.launch", true))
++            policy_.launch = 0;
++        if (old.touch != policy_.touch || old.launch != policy_.launch) {
++            pending_ = true;
++            changed_.notify_one();
++        }
++    }
++
++    struct Request {
++        int resources[6];
++        int handle = 0;
++        int64_t until = 0;
++        bool failed = false;
++    };
++
++    // Only the worker calls into the HIDL client. perfd owns expiry even if we die.
++    void apply(Request& r, int64_t until) {
++        if (until == r.until) return;
++        if (r.handle > 0 && r.until > nowMs() && release_(r.handle) < 0)
++            LOG(WARNING) << "Failed to cancel timed perf lock";
++        r.handle = 0;
++        r.until = until;
++        const auto remaining = until - nowMs();
++        if (remaining <= 0) return;  // zero would request an indefinite lock
++        r.handle = acquire_(0, static_cast<int>(remaining), r.resources, 6);
++        if (r.handle <= 0) {
++            if (!r.failed) LOG(WARNING) << "Failed to acquire timed perf lock";
++            r.failed = true;
++            return;
++        }
++        r.failed = false;
++        if (nowMs() >= until) {
++            // A stalled IPC can return a fresh handle after the requested window.
++            if (release_(r.handle) < 0) LOG(WARNING) << "Late perf lock release failed";
++            r.handle = 0;
++        }
++    }
++
++    void run() {
++        // msmnile logical clusters: 1 = little, 0 = big. Minimum MHz, top-app boost.
++        Request touch{{0x40800100, 844, 0x40800000, 1171, 0x40C70000, 5}};
++        Request launch{{0x40800100, 1209, 0x40800000, 1497, 0x40C70000, 10}};
++        std::unique_lock<std::mutex> lock(mutex_);
++        for (;;) {
++            changed_.wait(lock, [this] { return pending_ || stopping_; });
++            if (stopping_) break;
++            pending_ = false;
++            const auto desired = policy_;
++            lock.unlock();
++            apply(launch, desired.launch);
++            lock.lock();
++            if (pending_ || stopping_) continue;
++            lock.unlock();
++            apply(touch, desired.touch);
++            lock.lock();
++        }
++        lock.unlock();
++        apply(touch, 0);
++        apply(launch, 0);
++    }
++
++  public:
++    Boosts() {
++        // Keep the client loaded for the process lifetime (HIDL death recipients).
++        if (void* lib = dlopen("libqti-perfd-client.so", RTLD_NOW | RTLD_LOCAL)) {
++            acquire_ = reinterpret_cast<Acquire>(dlsym(lib, "perf_lock_acq"));
++            release_ = reinterpret_cast<Release>(dlsym(lib, "perf_lock_rel"));
++        }
++        if (available()) worker_ = std::thread(&Boosts::run, this);
++        else LOG(ERROR) << "QTI perf lock API unavailable, using stock power backend";
++    }
++
++    ~Boosts() {
++        if (!worker_.joinable()) return;
++        {
++            std::lock_guard<std::mutex> lock(mutex_);
++            stopping_ = true;
++        }
++        changed_.notify_one();
++        worker_.join();
++    }
++
++    bool available() const { return acquire_ && release_; }
++
++    void mode(Mode m, bool enabled) {
++        update([=](BoostPolicy& p, int64_t now) { p.mode(m, enabled, now); });
++    }
++
++    void interaction(int32_t duration) {
++        update([=](BoostPolicy& p, int64_t now) { p.interaction(duration, now); });
++    }
++};
++}  // namespace aidl::android::hardware::power
+diff --git a/aidl/power/Power.h b/aidl/power/Power.h
+index 8aa35f9bd23e1972e685562a7d76341a02baf086..fe18ae9478c670cafdf662d96fd5f889e0345c89 100644
+--- a/aidl/power/Power.h
++++ b/aidl/power/Power.h
+@@ -1,21 +1,27 @@
+ // SPDX-License-Identifier: Apache-2.0
+ #pragma once
+
++#include "Boosts.h"
+ #include <aidl/android/hardware/power/BnPower.h>
+ #include <android-base/file.h>
+ #include <android-base/logging.h>
+
+ namespace aidl::android::hardware::power {
+
+-// Keep HXE1's performance hints in its own process and C++ runtime.
++// Only intercept local hints. Preserve stock behavior if the QTI API is missing.
+ class BeyondPower : public BnPower {
+   public:
+     BeyondPower(std::shared_ptr<IPower> backend, std::string commandPath,
+-                std::string enabledPath)
++                std::string enabledPath, Boosts* boosts = nullptr)
+         : backend_(std::move(backend)), commandPath_(std::move(commandPath)),
+-          enabledPath_(std::move(enabledPath)) {}
++          enabledPath_(std::move(enabledPath)), boosts_(boosts) {}
+
+     ndk::ScopedAStatus setMode(Mode mode, bool enabled) override {
++        if (boosts_ && localMode(mode)) {
++            boosts_->mode(mode, enabled);
++            return ndk::ScopedAStatus::ok();
++        }
++        if (boosts_ && mode == Mode::INTERACTIVE && !enabled) boosts_->mode(mode, false);
+         const bool doubleTap = mode == Mode::DOUBLE_TAP_TO_WAKE;
+         if (!doubleTap && mode != Mode::INTERACTIVE) return backend_->setMode(mode, enabled);
+         const auto& path = doubleTap ? commandPath_ : enabledPath_;
+@@ -25,28 +31,44 @@ class BeyondPower : public BnPower {
+             PLOG(ERROR) << "Failed to set touchscreen " << toString(mode);
+             return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
+         }
++        if (boosts_ && mode == Mode::INTERACTIVE && enabled) boosts_->mode(mode, true);
+         LOG(INFO) << "Touchscreen " << toString(mode) << "=" << value;
+         return ndk::ScopedAStatus::ok();
+     }
+
+     ndk::ScopedAStatus isModeSupported(Mode mode, bool* supported) override {
+-        if (mode != Mode::DOUBLE_TAP_TO_WAKE && mode != Mode::INTERACTIVE)
++        if (mode != Mode::DOUBLE_TAP_TO_WAKE && mode != Mode::INTERACTIVE &&
++            !(boosts_ && localMode(mode)))
+             return backend_->isModeSupported(mode, supported);
+         *supported = true;
+         return ndk::ScopedAStatus::ok();
+     }
+
+     ndk::ScopedAStatus setBoost(Boost boost, int32_t duration) override {
++        if (boosts_ && boost == Boost::INTERACTION) {
++            boosts_->interaction(duration);
++            return ndk::ScopedAStatus::ok();
++        }
+         return backend_->setBoost(boost, duration);
+     }
+
+     ndk::ScopedAStatus isBoostSupported(Boost boost, bool* supported) override {
++        if (boosts_ && boost == Boost::INTERACTION) {
++            *supported = true;
++            return ndk::ScopedAStatus::ok();
++        }
+         return backend_->isBoostSupported(boost, supported);
+     }
+
+   private:
++    static bool localMode(Mode mode) {
++        return mode == Mode::LAUNCH || mode == Mode::LOW_POWER ||
++               mode == Mode::DEVICE_IDLE || mode == Mode::DISPLAY_INACTIVE;
++    }
++
+     const std::shared_ptr<IPower> backend_;
+     const std::string commandPath_;
+     const std::string enabledPath_;
++    Boosts* const boosts_;
+ };
+ }  // namespace aidl::android::hardware::power
+diff --git a/aidl/power/android.hardware.power-service.beyond2qlte.rc b/aidl/power/android.hardware.power-service.beyond2qlte.rc
+index dd95bee4d8afcae274ff67a0e11baf140c5ae5e3..75f00223eee96ac1eb20eedf2f9d6cad458bbd18 100644
+--- a/aidl/power/android.hardware.power-service.beyond2qlte.rc
++++ b/aidl/power/android.hardware.power-service.beyond2qlte.rc
+@@ -11,3 +11,13 @@ on property:init.svc.vendor.samsung.power-default=restarting
+ # input is a symlink; restorecon resolves its physical I2C input node.
+ on post-fs-data
+     restorecon /sys/class/sec/tsp/input/enabled
++
++# SM-G9750 only. Fixed values, never copy arbitrary property data into cgroupfs.
++on boot
++    write /dev/stune/top-app/schedtune.prefer_idle 1
++
++on property:debug.beyondq.prefer_idle=0
++    write /dev/stune/top-app/schedtune.prefer_idle 0
++
++on property:debug.beyondq.prefer_idle=1
++    write /dev/stune/top-app/schedtune.prefer_idle 1
+diff --git a/aidl/power/service.cpp b/aidl/power/service.cpp
+index d7364432272ccb5280d80edeac1251b88181bd92..c994ad66569ae440ceecde318a716941644aef30 100644
+--- a/aidl/power/service.cpp
++++ b/aidl/power/service.cpp
+@@ -11,8 +11,10 @@ int main() {
+     const std::string legacy = std::string(IPower::descriptor) + "/legacy0";
+     auto backend = IPower::fromBinder(ndk::SpAIBinder(AServiceManager_waitForService(legacy.c_str())));
+     CHECK(backend != nullptr);
++    Boosts boosts;
+     auto power = ndk::SharedRefBase::make<BeyondPower>(backend, "/sys/class/sec/tsp/cmd",
+-                                                       "/sys/class/sec/tsp/input/enabled");
++                                                       "/sys/class/sec/tsp/input/enabled",
++                                                       boosts.available() ? &boosts : nullptr);
+     const std::string instance = std::string(IPower::descriptor) + "/default";
+     CHECK(AServiceManager_addService(power->asBinder().get(), instance.c_str()) == STATUS_OK);
+     ABinderProcess_joinThreadPool();

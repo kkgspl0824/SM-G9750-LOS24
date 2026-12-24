@@ -1,0 +1,33 @@
+diff --git a/finalize-target-files.py b/finalize-target-files.py
+index cc5cd5c2279ba885db137313eba0b4821a5b4e99..8d155ec33d26a5cdd4692a52732d658e185e0e37 100755
+--- a/finalize-target-files.py
++++ b/finalize-target-files.py
+@@ -134,6 +134,18 @@ def main():
+                     contents[path] = content
+                     changed.append(path)
+
++            power = '/bin/hw/android.hardware.power-service.beyond2qlte'
++            power_rc = '/etc/init/android.hardware.power-service.beyond2qlte.rc'
++            assert power in changed and power_rc in changed, 'Missing phase 3 Power HAL or init rc'
++            hal = contents[power].read_bytes()
++            assert hal.startswith(b'\x7fELF') and all(token in hal for token in (
++                b'debug.beyondq.interaction', b'debug.beyondq.launch',
++                b'libqti-perfd-client.so', b'perf_lock_acq', b'perf_lock_rel'))
++            rc = contents[power_rc].read_bytes()
++            for value in (b'0', b'1'):
++                assert (b'on property:debug.beyondq.prefer_idle=' + value +
++                        b'\n    write /dev/stune/top-app/schedtune.prefer_idle ' + value) in rc
++
+             # Existing assertions
+             sepolicy_cil = (generated / 'etc/selinux/vendor_sepolicy.cil').read_bytes()
+             assert b'beyondq_camera_torch' in sepolicy_cil
+diff --git a/vendor-files.txt b/vendor-files.txt
+index bfcaa3424ebac93a4832332048f3afeee096ce98..070d2cb2cf1487021f51a0d8d66e9575181364a3 100644
+--- a/vendor-files.txt
++++ b/vendor-files.txt
+@@ -10,3 +10,5 @@ etc/selinux/plat_sepolicy_vers.txt
+ etc/selinux/genfs_labels_version.txt
+ etc/vintf/manifest.xml
+ etc/selinux/vendor_file_contexts
++bin/hw/android.hardware.power-service.beyond2qlte
++etc/init/android.hardware.power-service.beyond2qlte.rc
