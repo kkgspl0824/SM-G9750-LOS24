@@ -1,0 +1,35 @@
+diff --git a/libnfc-nci/src/nfc/nfc/nfc_main.cc b/libnfc-nci/src/nfc/nfc/nfc_main.cc
+index 005ab94631350169ae4a712d6280ddf00222c987..1b4bca5188ab7aa74cae6c5ad3aa886b63eb99d3 100644
+--- a/libnfc-nci/src/nfc/nfc/nfc_main.cc
++++ b/libnfc-nci/src/nfc/nfc/nfc_main.cc
+@@ -24,6 +24,7 @@
+  *
+  ******************************************************************************/
+ #include <android-base/logging.h>
++#include <android-base/properties.h>
+ #include <android-base/stringprintf.h>
+ #include <android/hardware/nfc/1.1/types.h>
+ #include <log/log.h>
+@@ -920,6 +921,22 @@ tNFC_STATUS NFC_DiscoveryMap(uint8_t num, tNFC_DISCOVER_MAPS* p_maps,
+     }
+   }
+ 
++  // The SM-G9750 HXE1 HAL reads MIFARE_READER_ENABLE only in MinOpen.
++  // Its normal open path skips the NXP poll-only Classic discovery map.
++  // Leave custom maps, other firmware and listen mode alone.
++  constexpr uint8_t kNxpClassic = 0x80;
++  constexpr uint8_t kPollOnly = 0x01;
++  if (p_maps == nfc_interface_mapping && num == NFC_NUM_INTERFACE_MAP &&
++      nfc_cb.nci_version == NCI_VERSION_1_0 &&
++      NFC_PROTOCOL_MIFARE == kNxpClassic &&
++      memchr(nfc_cb.vs_interface, kNxpClassic, sizeof(nfc_cb.vs_interface)) &&
++      android::base::GetProperty("ro.product.vendor.model", "") == "SM-G9750" &&
++      android::base::GetProperty("ro.vendor.build.version.incremental", "") ==
++          "G9750ZHU8HXE1") {
++    static_assert(NFC_NUM_INTERFACE_MAP < sizeof(max_maps) / sizeof(max_maps[0]));
++    max_maps[num_intf++] = {kNxpClassic, kPollOnly, kNxpClassic};
++  }
++
+   return nci_snd_discover_map_cmd(num_intf, (tNCI_DISCOVER_MAPS*)max_maps);
+ }
+ 

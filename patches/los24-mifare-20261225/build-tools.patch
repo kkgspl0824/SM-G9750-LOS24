@@ -1,0 +1,219 @@
+diff --git a/tests/inputs.sha256 b/tests/inputs.sha256
+index 1a2dda488e8faa63e99bb5b5c838c2744b752aea..5f86b71c2d9c2eac898aaa436ef415421662ea8c 100644
+--- a/tests/inputs.sha256
++++ b/tests/inputs.sha256
+@@ -17,3 +17,5 @@ b6fe4d0e92b5a080fd680705ce6be558dc6f841f9c0586db94151039b910cf4c  ./system/memor
+ 411f887c95e5a23dfbf2d904c29578326d8087420cc4d34f1640ab0576ed811e  ./system/memory/libmeminfo/libdmabufinfo/dmabuf_sysfs_stats.h
+ 7495bcd0149f938491ff73eaf01429b997a52e4de63ff128f0890a04f825786a  ./system/memory/libmeminfo/libdmabufinfo/include/dmabufinfo/dmabuf_per_buffer_stats.h
+ 752dad73e90a9615f07ccc78e4178c521d150df5b45b4a605417cd72919f4d12  ./system/security/keystore2/src/gc.rs
++b5655fe69fe86fa0b2a3227b69a34cf4ac8b995ed470b9a0d578db1068cdacd1  ./packages/modules/Nfc/libnfc-nci/src/nfc/nfc/nfc_main.cc
++e17a9f96410edec10dbb6b4b36e6a34343faf40d7f8df022b93233156eb987a2  ./packages/modules/Nfc/libnfc-nci/src/nfc/nci/nci_hmsgs.cc
+diff --git a/tests/offline.py b/tests/offline.py
+index 7f8d849d216309530719f52274ce44885ea4d2bb..f895a7f3e4f22dc269b716cc97eeca6a6b90f16c 100644
+--- a/tests/offline.py
++++ b/tests/offline.py
+@@ -43,7 +43,7 @@ def exercise(tree):
+     run(sys.executable, KIT / "tools/check-tree.py", tree, "ims")
+     for i, group in enumerate(PATCHES, 1):
+         extra = {1: [tree, stage / "finalize-target-files.py"], 2: [tree],
+-                 4: [tree / "frameworks/native"]}.get(i, [])
++                 4: [tree / "frameworks/native"], 6: [tree / "packages/modules/Nfc"]}.get(i, [])
+         run(sys.executable, "-B", group / f"tests/check-phase{i}.py", *extra)
+ 
+     before = snapshot(work)
+@@ -60,7 +60,8 @@ def exercise(tree):
+     run("git", "-C", av, "apply", "--whitespace=error", audio)
+     verify(work, True)
+ 
+-    for file in (stage / "vendor-files.txt", stage / "finalize-target-files.py",
++    for file in (tree / "packages/modules/Nfc/libnfc-nci/src/nfc/nfc/nfc_main.cc",
++                 stage / "vendor-files.txt", stage / "finalize-target-files.py",
+                  tree / "device/samsung/beyond2qlte/aidl/power/Boosts.h"):
+         saved = file.read_bytes()
+         file.write_bytes(saved + b"\n")
+@@ -72,7 +73,7 @@ def exercise(tree):
+             raise AssertionError(f"Undetected change: {file}")
+         file.write_bytes(saved)
+     verify(work, True)
+-    print("PASS: 11 patches, 17 files, forward/reverse/repeat, both audio states and tamper tests")
++    print("PASS: 12 patches, 18 files, forward/reverse/repeat, both audio states and tamper tests")
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/tests/test_candidate.py b/tests/test_candidate.py
+index 1b052169a9eda6c0fd54586d55e3c0cc4d0c5c2b..674dfe6de21c4e85dec6422d006a1670fac32e21 100644
+--- a/tests/test_candidate.py
++++ b/tests/test_candidate.py
+@@ -20,7 +20,7 @@ class CandidateTest(unittest.TestCase):
+         self.work = Path(tmp.name)
+         self.folder = self.work / "candidate"
+         self.folder.mkdir()
+-        (self.folder / "phase5-inputs.sha256").write_bytes((c.HERE / "SHA256SUMS").read_bytes())
++        (self.folder / "mifare-inputs.sha256").write_bytes((c.HERE / "SHA256SUMS").read_bytes())
+ 
+     def test_release(self):
+         folder = self.folder
+@@ -76,8 +76,9 @@ class CandidateTest(unittest.TestCase):
+         before = {**ref["runtime_files"], **ref["image_files"]}
+         entries = dict.fromkeys(c.REQUIRED, b"changed")
+         entries.update({
+-            "SYSTEM/build.prop": b"ro.product.system.device=beyond2qlte\nro.build.date.utc=1798088400\n",
++            "SYSTEM/build.prop": b"ro.product.system.device=beyond2qlte\nro.build.date.utc=1798174800\n",
+             "VENDOR/build.prop": b"persist.vendor.delta_time.enable=true\n",
++            c.NFC: b"G9750ZHU8HXE1",
+             c.SF: b"debug.beyondq.scroll\0",
+             c.HAL: b"\x7fELF\x02" + bytes(13) + b"\xb7\0debug.beyondq.interaction\0debug.beyondq.launch\0debug.beyondq.scroll_boost\0",
+             c.RC: b"debug.beyondq.prefer_idle",
+@@ -102,6 +103,11 @@ class CandidateTest(unittest.TestCase):
+             path.write_text(json.dumps({**diff, key: value}))
+             with self.assertRaises(AssertionError):
+                 c.validate(self.folder)
++        del diff["changed"][c.NFC]
++        path.write_text(json.dumps(diff))
++        with self.assertRaises(AssertionError):
++            c.validate(self.folder)
++        path, diff = self.payload()
+         diff["changed"][c.HAL]["actual"] = "0" * 64
+         path.write_text(json.dumps(diff))
+         with self.assertRaises(AssertionError):
+diff --git a/tools/candidate.py b/tools/candidate.py
+index 5335e54f4e79de5e9ef4e43280c568bced299a23..3d3639cdd4dc14f9006c0ca9df04f951731644b6 100644
+--- a/tools/candidate.py
++++ b/tools/candidate.py
+@@ -8,12 +8,13 @@ from zipfile import ZipFile
+ 
+ from layers import HERE, KIT, load
+ 
+-ROM = "lineage-24.0-20261224-UNOFFICIAL-beyond2qlte.zip"
++ROM = "lineage-24.0-20261225-UNOFFICIAL-beyond2qlte.zip"
+ HAL = "VENDOR/bin/hw/android.hardware.power-service.beyond2qlte"
+ RC = "VENDOR/etc/init/android.hardware.power-service.beyond2qlte.rc"
+ SF = "SYSTEM/bin/surfaceflinger"
+-EPOCH = "1798088400"
+-REQUIRED = {"BOOT/kernel", "IMAGES/boot.img", "IMAGES/vendor.img", "IMAGES/system.img",
++EPOCH = "1798174800"
++NFC = "SYSTEM/lib64/libnfc_nci_jni.so"
++REQUIRED = {NFC, "BOOT/kernel", "IMAGES/boot.img", "IMAGES/vendor.img", "IMAGES/system.img",
+             "SYSTEM/build.prop", "VENDOR/build.prop", HAL, RC, SF, "SYSTEM/bin/keystore2"}
+ 
+ 
+@@ -42,6 +43,10 @@ def validate(folder):
+         assert props["ro.build.date.utc"] == EPOCH and props["ro.product.system.device"] == "beyond2qlte"
+         assert tf.read("VENDOR/build.prop").splitlines().count(b"persist.vendor.delta_time.enable=true") == 1
+         assert b"debug.beyondq.scroll\0" in tf.read(SF)
++        assert b"G9750ZHU8HXE1" in tf.read(NFC)
++        for name in ("VENDOR/lib64/nfc_nci_nxp.so", "VENDOR/etc/libnfc-nxp.conf",
++                     "VENDOR/etc/nfc/libnfc-nxp_RF.conf"):
++            assert name not in diff["changed"], name
+         hal = tf.read(HAL)
+         assert hal[:5] == b"\x7fELF\x02" and int.from_bytes(hal[18:20], "little") == 183
+         for key in (b"interaction", b"launch", b"scroll_boost"):
+@@ -80,7 +85,7 @@ def verify_reports(folder, files):
+         f"{files[name]}  {name}\n" for name in (ROM, "target-files.zip", "pinned.xml"))
+     diff = load(folder / "payload-comparison.json")
+     check_comparison(diff, load(KIT / "metadata/reproduction-contract.json"))
+-    assert (folder / "phase5-inputs.sha256").read_bytes() == (HERE / "SHA256SUMS").read_bytes()
++    assert (folder / "mifare-inputs.sha256").read_bytes() == (HERE / "SHA256SUMS").read_bytes()
+     assert (folder / "pinned.xml").read_bytes() == (KIT / "manifests/pinned.xml").read_bytes()
+     ota = load(folder / "ota-verification.json")
+     assert ota["complete"] and ota["no_wipe"] and ota["Recovery_write"] and not ota["vbmeta_write"]
+diff --git a/tools/layers.py b/tools/layers.py
+index db8b00f2f51d1eae2cbeba1b523cf153582f0961..371248b2140bd38ba4e0162394c2f210f68567b9 100644
+--- a/tools/layers.py
++++ b/tools/layers.py
+@@ -14,7 +14,7 @@ HERE = Path(__file__).resolve().parents[1]
+ ROOT = HERE.parents[1]
+ KIT = HERE.parent / "SM-G9750-LOS24-VoLTE-speaker-20261223"
+ GROUPS = ("runtime-opt-20261223", "log-noise-opt-20261224", "boost-opt-20261224",
+-          "scroll-opt-20261224", "scroll-boost-20261224")
++          "scroll-opt-20261224", "scroll-boost-20261224", "mifare-20261225")
+ PATCHES = [ROOT / "patches" / ("los24-" + name) for name in GROUPS]
+ AUDIO = "frameworks/av/services/audiopolicy/managerdefault/AudioPolicyManager.cpp"
+ 
+@@ -46,7 +46,7 @@ def plan():
+         if "packaging" in spec:
+             item = spec["packaging"]
+             steps.append((Path("stage"), group / item["patch"], item))
+-    assert len(steps) == 11
++    assert len(steps) == 12
+     for _, patch, item in steps:
+         assert digest(patch) == item["sha256"], patch
+     return steps
+@@ -97,7 +97,7 @@ def verify(work, speaker):
+                 assert expected[path] == pair["before"], path
+             expected[path] = pair["after"]
+             affected.add(path)
+-    assert len(affected) == 17
++    assert len(affected) == 18
+     for path, sha in expected.items():
+         check(work / path, sha)
+     manifest = load(KIT / "metadata/restore-manifest.json")
+diff --git a/tools/package.sh b/tools/package.sh
+index d6590f51d9680ba019c4004905d008db4ef42734..bad4954dc0eca4984fdd9d726437fb43f1438f71 100644
+--- a/tools/package.sh
++++ b/tools/package.sh
+@@ -6,14 +6,14 @@ mkdir -p "$(dirname "$release")"
+ work=$(mktemp -d "$stage/release.XXXXXX")
+ printf '%s\n' "$work" > "$stage/pending-release.path"
+ target=$work/target-files.zip
+-rom=$work/lineage-24.0-20261224-UNOFFICIAL-beyond2qlte.zip
++rom=$work/lineage-24.0-20261225-UNOFFICIAL-beyond2qlte.zip
+ phase finalizing_vendor_and_vbmeta
+ python3 "$stage/finalize-target-files.py" "$source_dir" "$native_target" "$target" "$work/vendor-finalization.json" > "$work/vendor-finalization.log" 2>&1
+ python3 - "$work/vendor-finalization.json" <<'EOF'
+ import json,sys
+ r=json.load(open(sys.argv[1]))
+ assert all(r[k] for k in ('complete','AVB_verified','fsck','file_readback','metadata_unchanged'))
+-assert r['fixed_epoch']==1798088400
++assert r['fixed_epoch']==1798174800
+ EOF
+ unzip -p "$target" IMAGES/boot.img > "$work/boot-check.img"
+ unpack_bootimg --boot_img "$work/boot-check.img" --out "$work/boot-check" > "$work/boot-header.txt"
+@@ -41,7 +41,7 @@ phase verifying_full_ota
+ python3 "$kit/tools/verify-ota.py" "$source_dir" "$target" "$rom" "$work/ota-verification.json" > "$work/ota-verification.log" 2>&1
+ cp "$stage"/{kernel-banner.txt,kernel-net-opt-symbols.txt,freezer-symbols.txt,kernel.sha256,pinned.xml,official-manifest-commit,patch-report.json} "$work/"
+ (cd "$work" && sha256sum "${rom##*/}" "${target##*/}" pinned.xml > SHA256SUMS && sha256sum -c SHA256SUMS)
+-cp "$addon/SHA256SUMS" "$work/phase5-inputs.sha256"
++cp "$addon/SHA256SUMS" "$work/mifare-inputs.sha256"
+ python3 "$addon/tools/candidate.py" seal "$work"
+ mv -T --no-clobber "$work" "$release"
+ test -s "$release/SHA256SUMS" && test ! -e "$work"
+diff --git a/tools/rebuild.sh b/tools/rebuild.sh
+index c2190427b81e817ff3f524a01d973f8e52c9d7ad..5b0b955000126a2e6f401840dea9823a374cb2ae 100644
+--- a/tools/rebuild.sh
++++ b/tools/rebuild.sh
+@@ -1,5 +1,5 @@
+ #!/usr/bin/env bash
+-# Independent SM-G9750 phase 5 entry. No implicit build.
++# Independent SM-G9750 MIFARE Classic entry. No implicit build.
+ set -euo pipefail
+ umask 077
+ unset PYTHONOPTIMIZE PYTHONPATH GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_LFS_SKIP_SMUDGE
+diff --git a/tools/step.sh b/tools/step.sh
+index ede9a63f2838f764a30f7f4ca069d0d0bb7a9f35..f403fc8267413ceea9f167cd25911586dbb86584 100644
+--- a/tools/step.sh
++++ b/tools/step.sh
+@@ -12,7 +12,7 @@ phase() { date -u "+%FT%TZ $1" | tee -a "$p/log/phases"; }
+ if [[ $1 == sync || $1 == restore ]]; then
+     bash "$kit/tools/step.sh" "$1"
+     if [[ $1 == restore ]]; then
+-        phase applying_phase1_to_5
++        phase applying_phase1_to_6
+         python3 "$addon/tools/layers.py" apply
+     fi
+     exit 0
+@@ -48,12 +48,12 @@ fi
+ if [[ $1 == ims ]]; then
+     test ! -e "$stage/speaker-ready"
+     cmp "$cpp" "$kit/reference/AudioPolicyManager.cpp.before"
+-    export BUILD_DATETIME=1798084800 BUILD_NUMBER=eng.user.los24.20261224.ims
++    export BUILD_DATETIME=1798171200 BUILD_NUMBER=eng.user.los24.20261225.ims
+ elif [[ $1 == speaker || $1 == package ]]; then
+     test -e "$stage/speaker-ready"
+     printf 'fbf9b3681c1f55defd2416455f85842f89a8ae3ddbe2f3ea428049d1ddfc4c14  %s\n' "$cpp" | sha256sum -c -
+     python3 "$addon/tools/layers.py" speaker
+-    export BUILD_DATETIME=1798088400 BUILD_NUMBER=eng.user.los24.20261224.phase5
++    export BUILD_DATETIME=1798174800 BUILD_NUMBER=eng.user.los24.20261225.mifare
+ else
+     exit 2
+ fi

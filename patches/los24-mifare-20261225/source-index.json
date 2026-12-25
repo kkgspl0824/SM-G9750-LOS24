@@ -1,0 +1,28 @@
+{
+  "name": "los24-mifare-20261225",
+  "target": "SM-G9750 / beyond2qlte",
+  "base_patch_set": "patches/los24-scroll-boost-20261224",
+  "base_rom_sha256": "95c13df3f5e55614981e8d913024fd24583033fd73a1ff26e2910bcc7140ef5d",
+  "manifest": "../../manifests/lineage24-telephony-20261222-pinned.xml",
+  "manifest_sha256": "9de34d070ea7a55b59d3f6e27a06621da11cf35fffb420f7616c9f903d3827ae",
+  "projects": {
+    "packages/modules/Nfc": {
+      "head": "d242f590ed98cad862fb88b063bb91b58e2a2266",
+      "patch": "packages-modules-Nfc.patch",
+      "sha256": "abae149ad9824234b27f9d149892132a15de78e7037e5717bca763dde57d7b9c",
+      "files": {
+        "libnfc-nci/src/nfc/nfc/nfc_main.cc": {
+          "before": "b5655fe69fe86fa0b2a3227b69a34cf4ac8b995ed470b9a0d578db1068cdacd1",
+          "after": "6f4a327bd3ad340566723ad4cd99bc67e5ed253248564c02023f1f46eb5d6212"
+        }
+      },
+      "dependencies": {
+        "libnfc-nci/src/nfc/nci/nci_hmsgs.cc": "e17a9f96410edec10dbb6b4b36e6a34343faf40d7f8df022b93233156eb987a2"
+      }
+    }
+  },
+  "tests": {
+    "tests/check-phase6.py": "e53b1179c9e3efa85fafe5fef240bc8c004e1e7167bdffd2543fcb452c3a49a2",
+    "tests/host.cpp": "d302f9ce1e6d8f08fb5d8efa437ed1165919f67004472649dd8c0e9bb7c4e1be"
+  }
+}
